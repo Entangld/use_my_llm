@@ -83,9 +83,8 @@ def main(local=False):
                + "\n".join(f"{key}={json.dumps(value, ensure_ascii=True)}" for key, value in [
                    ("DATABASE_URL", database), ("BETTER_AUTH_SECRET", secret),
                    ("BETTER_AUTH_URL", origin), ("ADMIN_EMAIL", email)]) + "\n"
-               + 'OPENAI_API_KEY=""\nGUARD_MODEL="gpt-6.1-sol"\n'
-               + ('OLLAMA_BASE_URL="http://localhost:11434"\n' if local else 'OLLAMA_BASE_URL=""\n') + 'OLLAMA_MODEL="qwen3:0.6b"\n'
-               + 'USAGE_TERMS="Only process requests authorized by the administrator."\n')
+               + 'OPENAI_API_KEY=""\n'
+               + ('OLLAMA_BASE_URL="http://localhost:11434"\n' if local else 'OLLAMA_BASE_URL=""\n'))
     try:
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -106,18 +105,18 @@ def main(local=False):
     say(f"{label} environment file created: {output}", "green")
     say("\nNext steps", "bold")
     if local:
-        say("1. Edit .env.local: set OPENAI_API_KEY and your USAGE_TERMS.", "yellow")
+        say("1. Edit .env.local: set OPENAI_API_KEY if you plan to use OpenAI.", "yellow")
         say("   Ollama defaults to http://localhost:11434; change OLLAMA_BASE_URL if needed.", "yellow")
-        say("2. Run npm run dev, then open http://localhost:3000 and sign in.", "green")
+        say("2. Run npm run dev, then open http://localhost:3000, sign in, and configure settings.", "green")
         say("   If you use another port, update BETTER_AUTH_URL in .env.local.", "yellow")
     else:
-        say("1. Edit .env.production: set OPENAI_API_KEY, OLLAMA_BASE_URL and your USAGE_TERMS.", "yellow")
+        say("1. Edit .env.production: set OPENAI_API_KEY and/or OLLAMA_BASE_URL for your selected providers.", "yellow")
         say("   If the production URL changes, update BETTER_AUTH_URL to the final HTTPS origin.", "yellow")
         say("2. In Vercel, open your project → Settings → Environment Variables.", "blue")
         say("   Paste/import the contents of .env.production and select Production. Save the variables.", "blue")
         say("3. Create a new production deployment (Deployments → Redeploy, or run vercel --prod).", "blue")
         say("   Environment changes do not affect existing deployments.", "yellow")
-        say("4. Sign in with the admin email and password, then store or remove the local env file securely.", "green")
+        say("4. Sign in, configure usage terms and models, then store or remove the local env file securely.", "green")
     say("The admin password is not included in the environment file.", "green")
     return 0
 
