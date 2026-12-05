@@ -1,0 +1,15 @@
+# Dependencies and build output
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local secrets and deployment state
+.env*
+!.env.example
+.vercel/
+
+# Python cache
+__pycache__/
+*.py[cod]
