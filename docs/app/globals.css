@@ -66,8 +66,8 @@ input {
 }
 .landing-hero {
     display: grid;
-    grid-template-columns: 1.15fr 0.85fr;
-    gap: 70px;
+    grid-template-columns: 1fr;
+    gap: 48px;
     align-items: center;
     padding-top: 100px;
     padding-bottom: 105px;
@@ -890,4 +890,75 @@ body {
     .diagram-top, .diagram-card small, .test-form .test-warning, .connector { color: #d1d5db; }
     .test-form input, .test-form textarea { border-color: #484c52; }
     .test-badge.running { background: #25272a; color: #d1d5db; }
+}
+
+/* The hero connection flows from the application to the chosen model. */
+.diagram-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr) 20px minmax(0, 1fr);
+    align-items: start;
+    margin-top: 28px;
+}
+.diagram-node { min-width: 0; text-align: center; }
+.diagram-icon {
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    margin: 0 auto 14px;
+    border-radius: 18px;
+    background: #fff;
+    color: #30343b;
+    font-size: 2rem;
+}
+.diagram-node-brand .diagram-icon { background: #ffca05; color: #171717; }
+.diagram-node strong { display: block; font-size: .88rem; line-height: 1.3; }
+.diagram-node small { display: block; margin-top: 7px; color: #4b5563; font-size: .75rem; line-height: 1.4; }
+.diagram-link { position: relative; height: 2px; margin-top: 33px; background: #9ca3af; }
+.diagram-link::after { content: ""; position: absolute; right: 0; top: 50%; width: 8px; height: 8px; border-top: 2px solid #9ca3af; border-right: 2px solid #9ca3af; transform: translateY(-50%) rotate(45deg); }
+@media (prefers-color-scheme: dark) {
+    .diagram-icon { background: #383b40; color: #f3f4f6; }
+    .diagram-node-brand .diagram-icon { background: #ffca05; color: #171717; }
+    .diagram-node small { color: #d1d5db; }
+}
+@media (max-width: 400px) {
+    .diagram { padding: 20px 14px; }
+    .diagram-flow { grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr) 12px minmax(0, 1fr); }
+    .diagram-icon { width: 56px; height: 56px; font-size: 1.7rem; }
+    .diagram-link { margin-top: 27px; }
+    .diagram-node strong { font-size: .8rem; }
+}
+
+/* Interactive hero steps keep the icons central and the explanation nearby. */
+.diagram-hint { margin: 0; text-align: center; font-size: 1rem; font-weight: 600; color: #4b5563; }
+.diagram-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.diagram-step { position: relative; min-width: 0; }
+.diagram-step .diagram-link { position: absolute; width: calc(32% + 24px); left: calc(-16% - 24px); top: 43px; margin: 0; }
+button.diagram-node {
+    display: block;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+button.diagram-node:hover, button.diagram-node[aria-pressed="true"] { background: #ffffff80; border-color: #9ca3af; }
+button.diagram-node:focus-visible { outline: 3px solid #6b7280; outline-offset: 3px; }
+.diagram-explanation { display: grid; margin-top: 24px; padding-top: 24px; border-top: 1px solid #9ca3af; }
+.diagram-explanation-item { grid-area: 1 / 1; visibility: hidden; }
+.diagram-explanation-item[aria-hidden="true"] { visibility: hidden; }
+.diagram-explanation-item:not([aria-hidden="true"]) { visibility: visible; }
+.diagram-explanation h2 { margin: 0 0 10px; font-size: 1.2rem; line-height: 1.4; letter-spacing: normal; }
+.diagram-explanation p { margin: 0; max-width: 80ch; font-size: .95rem; line-height: 1.7; color: #4b5563; }
+@media (prefers-color-scheme: dark) {
+    .diagram-hint, .diagram-explanation p { color: #d1d5db; }
+    button.diagram-node:hover, button.diagram-node[aria-pressed="true"] { background: #ffffff0d; }
+}
+@media (max-width: 400px) {
+    button.diagram-node { padding: 10px 4px; }
+    .diagram-flow { gap: 8px; }
+    .diagram-step .diagram-link { width: calc(14% + 8px); left: calc(-7% - 8px); top: 37px; }
 }
