@@ -60,4 +60,6 @@ Start with the [endpoint guide](endpoint/README.md) to host your gateway, or the
 
 ## License
 
+Copyright © 2026 Entangld Technologies Private Limited.
+
 Use My LLM is licensed under the [Apache License 2.0](LICENSE).

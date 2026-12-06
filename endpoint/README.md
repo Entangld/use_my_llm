@@ -72,3 +72,9 @@ curl "$BASE_URL/responses" \
 ```
 
 The public capability and response model field is `private`. The configured Ollama model is used regardless of the request's model field. The capability GET is a Use My LLM extension, not an OpenAI API route. Revoke keys from the console when no longer needed.
+
+## License
+
+Copyright © 2026 Entangld Technologies Private Limited.
+
+Licensed under the [Apache License 2.0](../LICENSE).
