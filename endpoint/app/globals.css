@@ -42,7 +42,7 @@ a { color: inherit; }
 p.console-accent { width: fit-content; background: #fdd002; }
 .console-error { color: var(--error); }
 .console-success { color: var(--success); }
-.btn.console-primary { background: #fdd002; border-color: #fdd002; color: #171717; }
+.btn.console-primary { background: #fdd002; border-color: #fdd002; color: #171717; font-weight: 700; }
 .btn.console-primary:hover { background: #e9b400; border-color: #e9b400; }
 .btn.console-primary:disabled { opacity: .55; }
 .input, .textarea, .select { background-color: var(--surface); color: var(--ink); border: 1px solid var(--border); }
@@ -62,6 +62,21 @@ p.console-accent { width: fit-content; background: #fdd002; }
 .table { color: var(--ink); }
 .table :where(th, td) { border-color: var(--border); }
 .table thead { color: var(--muted); }
+.activity-list { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.activity-row { background: var(--card); }
+.activity-row:nth-child(even) { background: var(--surface); }
+.activity-row + .activity-row { border-top: 1px solid var(--border); }
+.activity-row summary { cursor: pointer; padding: 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.activity-row summary::before { content: '▸'; flex: none; }
+.activity-row[open] summary::before { content: '▾'; }
+.activity-row summary:focus-visible { outline: 3px solid var(--secondary); outline-offset: -3px; }
+.activity-row summary span:last-child { margin-left: auto; }
+.activity-details { border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 20px; padding: 20px 16px; }
+.activity-details div { min-width: 0; overflow-wrap: anywhere; }
+.activity-details dt { font-weight: 700; margin-bottom: 6px; }
+.activity-details dd { margin: 0; }
+.activity-details dd p { margin-top: 4px; }
+.activity-request { grid-column: 1 / -1; }
 
 @media (prefers-color-scheme: dark) {
     :root { color-scheme: dark; --page: #000; --ink: #f7f5ee; --muted: #c0beb6; --card: #171717; --surface: #25272a; --border: #484c52; --field: #111; --secondary: #d1d5db; --error: #ffc1b6; --success: #a9e6b8; }
