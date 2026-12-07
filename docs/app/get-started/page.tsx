@@ -1,3 +1,4 @@
+import NavLinks from '../components/NavLinks';
 import Brand from '../components/Brand';
 import CopyCommand from '../components/CopyCommand';
 import { FiGithub, FiExternalLink } from 'react-icons/fi';
@@ -6,7 +7,7 @@ import { SiGithub, SiGit, SiVercel, SiNeon, SiNodedotjs, SiPython } from 'react-
 export const metadata = { title: 'Get started | Use My LLM', description: 'A step-by-step guide to deploying your own Use My LLM endpoint.' };
 
 export default function GetStarted() {
- return <div className="wrap"><nav className="nav"><Brand/><div className="navlinks"><a href="/get-started" aria-current="page">Get started</a><a href="/#how">How it works</a><a href="/#docs">Documentation</a></div></nav>
+ return <div className="wrap"><nav className="nav"><Brand/><NavLinks current/></nav>
  <main className="guide"><div className="eyebrow">Your own endpoint</div><h1>Get started with Use My LLM.</h1><p className="guide-intro">This guide takes you from a copy of the project to a working endpoint on Vercel. You do not need to be a developer, but you will need to copy a few commands into your computer’s terminal.</p>
  <section className="guide-tools" aria-labelledby="tools-heading"><h2 id="tools-heading">Tools you’ll use</h2><p>Each tool has a part to play in getting your endpoint running.</p><div className="guide-tools-grid">
  <div className="guide-tool"><SiGithub aria-hidden="true"/><div><h3>GitHub</h3><p>Holds your own copy of the project so Vercel can deploy it.</p></div></div>
