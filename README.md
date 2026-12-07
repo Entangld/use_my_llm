@@ -1,5 +1,3 @@
-# Use My LLM
-
 <img src="docs/public/logo-shared.png" alt="Use My LLM logo" width="260">
 
 We live in a world where AI integration has become central to software. But AI is expensive and it is pushing developers to also charge more for their applications. Gone are the days of the free Internet where so many websites were just free to use. UseMyLLM is an attempt to provide a solution to this problem. The idea is to allow users to securely connect their own models to any AI application. The application provides the harness and the interface, the users bring their own models. This way the developer can pass on much of the cost to the user and provide his applications for free. And the user is not bound to using expensive cloud hosted models. Instead he can choose to run his own local model and yet derive the benefits the application offers.
