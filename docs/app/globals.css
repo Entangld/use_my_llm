@@ -94,6 +94,9 @@ input {
     color: var(--muted);
     max-width: 550px;
 }
+.hero-introduction {
+    max-width: none;
+}
 .actions {
     display: flex;
     gap: 12px;
