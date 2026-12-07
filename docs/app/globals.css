@@ -7,6 +7,8 @@
     --muted: #5f746a;
     --green: #236c4a;
     --line: #dce7e0;
+    --surface: #f1f2f4;
+    --surface-text: #171717;
 }
 * {
     box-sizing: border-box;
@@ -30,10 +32,13 @@ input {
     padding: 0 28px;
 }
 .nav {
-    height: 84px;
+    min-height: 84px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 36px;
+    flex-wrap: wrap;
+    padding: 16px 0;
     border-bottom: 1px solid var(--line);
 }
 .brand {
@@ -290,9 +295,8 @@ input {
     font-size: 0.85rem;
 }
 @media (max-width: 760px) {
-    .navlinks a:not(.secondary) {
-        display: none;
-    }
+    .nav { gap: 14px 24px; }
+    .navlinks { gap: 18px; flex-wrap: wrap; }
     .landing-hero,
     .tester {
         grid-template-columns: 1fr;
@@ -320,6 +324,46 @@ input {
         line-height: 1.5;
     }
 }
+
+.guide { max-width: 850px; padding: 65px 0 90px; }
+.guide .eyebrow { color: #806000; }
+@media (prefers-color-scheme: dark) {
+    .guide .eyebrow { color: #ffdb65; }
+}
+.guide h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); line-height: 1.05; letter-spacing: -.06em; margin: 18px 0; }
+.guide-intro { font-size: 1.15rem; line-height: 1.7; color: var(--muted); }
+.guide-tools { margin: 36px 0; }
+.guide-tools h2 { font-size: 1.6rem; margin: 0 0 8px; }
+.guide-tools > p { color: var(--muted); line-height: 1.6; }
+.guide-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 20px 0; }
+.guide-tool { display: flex; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+.guide-tool > svg { flex: none; width: 26px; height: 26px; }
+.guide-tool h3 { font-size: 1rem; margin: 0 0 5px; }
+.guide-tool p { color: var(--muted); font-size: .9rem; line-height: 1.5; margin: 0; }
+.guide-step { border-top: 1px solid var(--line); padding: 30px 0; line-height: 1.7; }
+.guide-step h2 { font-size: 1.6rem; line-height: 1.2; margin: 8px 0 16px; }
+.guide-step p, .guide-step li { margin-bottom: 12px; }
+.guide-step ol, .guide-step ul { padding-left: 24px; list-style: revert; }
+.guide a { text-decoration: underline; text-underline-offset: 3px; }
+.guide code { background: var(--surface); color: var(--surface-text); border-radius: 4px; padding: 2px 5px; overflow-wrap: anywhere; }
+.guide pre { background: var(--surface); color: var(--surface-text); border-radius: 10px; padding: 18px; overflow-x: auto; }
+.guide pre code { background: none; padding: 0; white-space: pre; }
+.copy-command { margin: 12px 0; }
+.copy-command-box { position: relative; }
+.copy-command pre { margin: 0; padding-right: 90px; }
+.copy-command button { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); border: 0; background: transparent; color: #171717; padding: 6px; cursor: pointer; font-size: 1.25rem; }
+.copy-command button:hover { color: #946900; }
+.copy-command button:active { color: #d29d00; }
+.copy-command-multiline button { top: 10px; transform: none; }
+.copy-command button:focus-visible { outline: 3px solid #a27800; outline-offset: 2px; }
+.copy-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (prefers-color-scheme: dark) {
+    .guide .copy-command pre code { color: inherit; }
+    .copy-command button { color: #d1d5db; }
+    .copy-command button:hover { color: #ffdb65; }
+    .copy-command button:active { color: #ffc400; }
+}
+.guide-note { border-left: 4px solid #ffc400; padding: 2px 18px; background: var(--surface); color: var(--surface-text); }
 
 .tester textarea {
     width: 100%;
@@ -871,7 +915,7 @@ body {
 .test-form :is(input, textarea):focus-visible { outline-color: #4b5563; }
 .navlinks a:not(.secondary):hover, .test-back:hover, .response-details summary:hover { color: #4b5563; }
 .diagram, .tester-callout, .docs code, .response-details pre, .test-empty, .test-form .test-warning {
-    background: #f1f2f4;
+    background: var(--surface);
     border-color: #d1d5db;
 }
 .diagram-card, .feature, .docs, .test-panel, .test-results th, .test-results td { border-color: #d1d5db; }
@@ -879,14 +923,14 @@ body {
 .test-form input, .test-form textarea { border-color: #d1d5db; }
 .test-badge.running { background: #f1f2f4; color: #4b5563; }
 @media (prefers-color-scheme: dark) {
-    :root { --line: #484c52; }
+    :root { --line: #484c52; --surface: #25272a; --surface-text: #f3f4f6; }
     .secondary { color: #d1d5db; border-color: #484c52; }
     .iconbox, .test-empty-icon { background: #25272a; color: #d1d5db; }
     .test-back, .response-details summary, .source-links a { color: #d1d5db; }
     .test-form :is(input, textarea):focus-visible { outline-color: #d1d5db; }
     .navlinks a:not(.secondary):hover, .test-back:hover, .response-details summary:hover { color: #d1d5db; }
     .diagram, .tester-callout, .docs code, .response-details pre, .test-empty, .test-form .test-warning {
-        background: #25272a;
+        background: var(--surface);
         border-color: #484c52;
     }
     .diagram-card, .feature, .docs, .test-panel, .test-results th, .test-results td { border-color: #484c52; }
@@ -964,4 +1008,20 @@ button.diagram-node:focus-visible { outline: 3px solid #6b7280; outline-offset: 
     button.diagram-node { padding: 10px 4px; }
     .diagram-flow { gap: 8px; }
     .diagram-step .diagram-link { width: calc(14% + 8px); left: calc(-7% - 8px); top: 37px; }
+}
+
+@media (prefers-color-scheme: light) {
+    :root { --surface: #f1f2f4; }
+    body { background: #fff; }
+    .nav { position: relative; isolation: isolate; border-bottom: 0; }
+    .nav::before { content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); background: #ffca05; }
+    .nav .test-back { color: #171717; }
+    .brand img { filter: brightness(0); }
+    .eyebrow { display: table; }
+    .eyebrow, .guide .eyebrow, .test-kicker, .step b, .landing-hero h1 span {
+        color: #171717;
+        background: #ffca05;
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
+    }
 }
