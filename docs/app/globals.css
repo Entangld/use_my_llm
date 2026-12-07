@@ -22,6 +22,7 @@ body {
     color: var(--ink);
     font-family: Arial, Helvetica, sans-serif;
 }
+h2, h3 { font-weight: 700; }
 button,
 input {
     font: inherit;
@@ -346,7 +347,7 @@ input {
 .guide h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); line-height: 1.05; letter-spacing: -.06em; margin: 18px 0; }
 .guide-intro { font-size: 1.15rem; line-height: 1.7; color: var(--muted); }
 .guide-tools { margin: 36px 0; }
-.guide-tools h2 { font-size: 1.6rem; margin: 0 0 8px; }
+.guide-tools h2 { font-size: 1.45rem; letter-spacing: -.035em; margin: 0 0 8px; }
 .guide-tools > p { color: var(--muted); line-height: 1.6; }
 .guide-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 20px 0; }
 .guide-tool { display: flex; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
@@ -354,7 +355,7 @@ input {
 .guide-tool h3 { font-size: 1rem; margin: 0 0 5px; }
 .guide-tool p { color: var(--muted); font-size: .9rem; line-height: 1.5; margin: 0; }
 .guide-step { border-top: 1px solid var(--line); padding: 30px 0; line-height: 1.7; }
-.guide-step h2 { font-size: 1.6rem; line-height: 1.2; margin: 8px 0 16px; }
+.guide-step h2 { font-size: 1.45rem; line-height: 1.2; letter-spacing: -.035em; margin: 8px 0 16px; }
 .guide-step p, .guide-step li { margin-bottom: 12px; }
 .guide-step ol, .guide-step ul { padding-left: 24px; list-style: revert; }
 .guide a { text-decoration: underline; text-underline-offset: 3px; }
