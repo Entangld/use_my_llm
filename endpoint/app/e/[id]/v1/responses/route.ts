@@ -54,7 +54,7 @@ export async function POST(req:Request,{params}:Context){
  const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401);
  const headers=cors(req);let body:Record<string,unknown>;
  try {body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error()}catch{return fail('Expected a JSON object',400,headers)}
- const settings=await getSettings();
+ const settings={...await getSettings(), terms:endpoint.terms ?? '', termsVersion:endpoint.terms_version};
  const logId=await createLog(endpoint,body,settings);
  if(!settings.terms.trim() || !settings.termsVersion){const reason='Usage terms are not configured; request blocked';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail(reason,503,headers)}
  let verdict:{verdict:string,reason:string};
@@ -64,7 +64,9 @@ export async function POST(req:Request,{params}:Context){
   return fail('Usage terms violated; key revoked',403,headers);
  }
  await updateLog(logId,verdict.verdict,verdict.reason);
- if(!await authorize(id,req)){await finishLog(logId,'failed','Key revoked before execution');return fail('Key revoked',403,headers)}
+ const currentEndpoint=await authorize(id,req);
+ if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before execution');return fail('Key revoked',403,headers)}
+ if(currentEndpoint.terms_version!==endpoint.terms_version){await finishLog(logId,'failed','Usage terms changed during screening');return fail('Usage terms changed; retry the request',409,headers)}
  const allowed=['model','input','instructions','text','stream','store','tools','tool_choice'];
  if(Object.keys(body).some(k=>!allowed.includes(k)) || body.stream===true || (body.store!==undefined && body.store!==false)){const reason='Unsupported Responses API feature';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  if(typeof body.input!=='string'||(body.instructions!==undefined&&typeof body.instructions!=='string')){const reason='Only text input and instructions are supported';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}

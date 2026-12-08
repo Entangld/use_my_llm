@@ -14,7 +14,7 @@ export async function PUT(req: Request) {
   try { body = await req.json(); } catch { return Response.json({ error: 'Expected a JSON object' }, { status: 400 }); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({ error: 'Expected a JSON object' }, { status: 400 });
   const { terms, guardModel, executionModel, guardProvider, executionProvider, structuredOutputs, webSearch } = body as Record<string, unknown>;
-  if (typeof webSearch !== 'boolean' || typeof structuredOutputs !== 'boolean' || !['openai', 'ollama'].includes(guardProvider as string) || !['openai', 'ollama'].includes(executionProvider as string) || typeof terms !== 'string' || !terms.trim() || terms.length > 20000 ||
+  if (typeof webSearch !== 'boolean' || typeof structuredOutputs !== 'boolean' || !['openai', 'ollama'].includes(guardProvider as string) || !['openai', 'ollama'].includes(executionProvider as string) || typeof terms !== 'string' || terms.length > 20000 ||
       typeof guardModel !== 'string' || !guardModel.trim() || guardModel.length > 200 ||
       typeof executionModel !== 'string' || !executionModel.trim() || executionModel.length > 200 ||
       /[\r\n]/.test(guardModel) || /[\r\n]/.test(executionModel)) {
@@ -31,7 +31,7 @@ export async function PUT(req: Request) {
     await client.query('LOCK TABLE uml_settings IN EXCLUSIVE MODE');
     const current = await client.query('SELECT terms, terms_version FROM uml_settings WHERE id = 1');
     let version: number | null = current.rows[0]?.terms_version ?? null;
-    if (!version || current.rows[0].terms !== settings.terms) {
+    if (settings.terms.trim() && (!version || current.rows[0].terms !== settings.terms)) {
       const created = await client.query('INSERT INTO uml_terms_versions(terms) VALUES ($1) RETURNING version', [settings.terms]);
       version = created.rows[0].version;
     }

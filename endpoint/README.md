@@ -12,11 +12,11 @@ python3 setup.py --local
 npm run dev
 ```
 
-The setup prompts for an admin email, password, and PostgreSQL URL, initializes the database, and creates the admin account. It writes `.env.local` with a generated authentication secret, `BETTER_AUTH_URL=http://localhost:3000` and `OLLAMA_BASE_URL=http://localhost:11434`. Edit that file to provide `OPENAI_API_KEY` if using OpenAI; adjust the Ollama URL or app URL if needed. Then open http://localhost:3000, sign in, and configure usage terms and model identifiers in Admin settings before creating endpoints.
+The setup prompts for an admin email, password, and PostgreSQL URL, initializes the database, and creates the admin account. It writes `.env.local` with a generated authentication secret, `BETTER_AUTH_URL=http://localhost:3000` and `OLLAMA_BASE_URL=http://localhost:11434`. Edit that file to provide `OPENAI_API_KEY` if using OpenAI; adjust the Ollama URL or app URL if needed. Then open http://localhost:3000, sign in, and configure model identifiers in Admin settings, then set usage terms when creating each endpoint.
 
 Public registration is disabled. The administrator's email must match `ADMIN_EMAIL`; the password is not written to the environment file. The script refuses to overwrite an existing environment file or admin account. Use a separate database for local development and production.
 
-Use Admin settings to specify the screening policy and choose OpenAI or Ollama independently for the guard and execution models. You can upload or download terms as UTF-8 text and load an older revision into the editor; saving restored text creates a new revision. The activity log records each request outcome and failure reason, the terms version, and model identifiers when calls are attempted. The request table hides the caller-supplied model field; the full request remains in the database. Older entries may not have this metadata. The guard sends each request and the terms to the selected provider; errors block the request. Model screening can make mistakes, and a clear violation revokes the key. Ensure the terms allow the documentation site's test prompts if you want to use them. Requests are stored in PostgreSQL in full, so protect the database and backups.
+Choose OpenAI or Ollama independently for the guard and execution models in Admin settings. Set and edit usage terms separately for each endpoint. Saving changed terms creates a new version. The activity log records each request outcome and failure reason, the terms version, and model identifiers when calls are attempted. The request table hides the caller-supplied model field; the full request remains in the database. Older entries may not have this metadata. The guard sends each request and the terms to the selected provider; errors block the request. Model screening can make mistakes, and a clear violation revokes the key. Ensure the terms allow the documentation site's test prompts if you want to use them. Requests are stored in PostgreSQL in full, so protect the database and backups.
 
 ## Connecting Ollama
 
@@ -45,7 +45,7 @@ Existing databases need the settings, execution capability, provider choices, te
 node scripts/migrate-versions.mjs
 ```
 
-For a local environment file, use `node --env-file=.env.local scripts/migrate-versions.mjs`. After deployment, sign in and save your terms in Admin settings. Existing `USAGE_TERMS` environment values are not imported automatically; copy them to the panel before using endpoints. Existing `GUARD_MODEL` and `OLLAMA_MODEL` values populate the form until you save the settings. Keep your production database and credentials separate from local development.
+For a local environment file, use `node --env-file=.env.local scripts/migrate-versions.mjs`. After deployment, sign in and set terms on each endpoint. Existing `USAGE_TERMS` environment values are not imported automatically; copy them to the panel before using endpoints. Existing `GUARD_MODEL` and `OLLAMA_MODEL` values populate the form until you save the settings. Keep your production database and credentials separate from local development.
 
 The application tables use `CREATE TABLE IF NOT EXISTS`: rerunning the initializer does not replace existing tables or data, but it is not a versioned migration system for later changes to those tables. Review and run appropriate migrations deliberately when upgrading; back up production data and test schema changes on a separate database first.
 
@@ -58,9 +58,13 @@ The browser hostname in an endpoint is used for CORS, not to authenticate server
 The Next.js endpoint supports OpenAI or Ollama for both screening and execution. Execution accepts text input, optional instructions and JSON/JSON-schema output, with an OpenAI Responses-style result. Provider availability shows whether credentials or a URL are configured; it does not verify connectivity or model support. It supports the basic OpenAI Responses web search tool when enabled; it rejects streaming, conversations, other tools, images and files. Capabilities are advertised accordingly. In Admin settings, advertise structured outputs only if the selected execution model supports them. Web search can be enabled for OpenAI execution models that support it; function calling, image and file inputs cannot be advertised because the gateway does not implement them. Provider-specific features and complete OpenAI Responses compatibility are not implemented. Other serving and guard providers and outbound revocation notifications from the Python implementation have not yet been ported. Revocation is visible in the console and logs.
 
 
+## Migrating endpoint terms
+
+Before deploying this version, back up the database and run `node --env-file=.env.local scripts/migrate-endpoint-terms.mjs` from the endpoint directory (or set `DATABASE_URL` for the target database and omit `--env-file`). This copies the existing shared terms to endpoints that do not already have their own terms. The migration does not overwrite endpoint-specific terms and can be rerun. Endpoints without valid terms block requests until configured.
+
 ## Creating an endpoint
 
-Sign in to the console, enter the third-party application's hostname, and create an endpoint. Use `localhost` for local browser applications. Save the generated API key; it is shown only once. The console displays the base URL ending in `/v1`. Append `/responses` for the capability check or a request:
+Sign in to the console, enter the third-party application's hostname and its usage terms, and create an endpoint. Edit each endpoint's terms from the Endpoints list. Use `localhost` for local browser applications. Save the generated API key; it is shown only once. The console displays the base URL ending in `/v1`. Append `/responses` for the capability check or a request:
 
 ```sh
 curl "$BASE_URL/responses" -H "Authorization: Bearer $API_KEY"

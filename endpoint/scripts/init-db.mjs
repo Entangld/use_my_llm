@@ -21,6 +21,8 @@ ALTER TABLE uml_logs ADD COLUMN IF NOT EXISTS guard_provider text;
 ALTER TABLE uml_logs ADD COLUMN IF NOT EXISTS execution_provider text;
 ALTER TABLE uml_logs ADD COLUMN IF NOT EXISTS guard_model text;
 ALTER TABLE uml_logs ADD COLUMN IF NOT EXISTS execution_model text;
+ALTER TABLE uml_endpoints ADD COLUMN IF NOT EXISTS terms text;
+ALTER TABLE uml_endpoints ADD COLUMN IF NOT EXISTS terms_version integer REFERENCES uml_terms_versions(version);
 CREATE INDEX IF NOT EXISTS uml_logs_created_at_idx ON uml_logs(created_at DESC);
 `);
 await pool.end();
