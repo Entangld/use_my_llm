@@ -22,7 +22,7 @@ export async function PUT(req: Request) {
   }
   if (webSearch && executionProvider !== 'openai') return Response.json({ error: 'Web search requires an OpenAI execution model.' }, { status: 400 });
   const availability = providerAvailability();
-  if (!availability[guardProvider as Provider] || !availability[executionProvider as Provider]) return Response.json({ error: 'Configure the selected provider in the server environment before saving.' }, { status: 400 });
+  if (!availability[guardProvider as Provider]) return Response.json({ error: 'Configure the selected provider in the server environment before saving.' }, { status: 400 });
   const settings = { terms, guardModel: guardModel.trim(), executionModel: executionModel.trim(), guardProvider: guardProvider as Provider, executionProvider: executionProvider as Provider, structuredOutputs, webSearch };
   const client = await pool.connect();
   try {

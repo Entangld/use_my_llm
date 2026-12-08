@@ -8,3 +8,13 @@ export async function PUT(req:Request,{params}:{params:Promise<{id:string}>}) {
  const {id}=await params,client=await pool.connect();
  try{await client.query('BEGIN');const existing=await client.query('SELECT terms,terms_version FROM uml_endpoints WHERE id=$1 FOR UPDATE',[id]);if(!existing.rowCount){await client.query('ROLLBACK');return Response.json({error:'Endpoint not found'},{status:404})}let version=existing.rows[0].terms_version;if(existing.rows[0].terms!==terms||!version){const v=await client.query('INSERT INTO uml_terms_versions(terms) VALUES($1) RETURNING version',[terms]);version=v.rows[0].version;await client.query('UPDATE uml_endpoints SET terms=$2,terms_version=$3 WHERE id=$1',[id,terms,version])}await client.query('COMMIT');return Response.json({terms,terms_version:version})}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
 }
+export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) {
+ if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
+ let body;try{body=await req.json()}catch{return Response.json({error:'Expected a JSON object'},{status:400})}
+ const { validateExecution }=await import('../../../../lib/endpoint-execution');
+ const execution=validateExecution(body);
+ if(!execution)return Response.json({error:'Choose a configured execution provider, model and compatible capabilities'},{status:400});
+ const {id}=await params;
+ const result=await pool.query('UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,structured_outputs=$4,web_search=$5 WHERE id=$1 RETURNING id',[id,execution.executionProvider,execution.executionModel,execution.structuredOutputs,execution.webSearch]);
+ return result.rowCount?Response.json(execution):Response.json({error:'Endpoint not found'},{status:404});
+}

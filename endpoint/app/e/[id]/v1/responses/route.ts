@@ -13,7 +13,7 @@ export async function OPTIONS(req:Request,{params}:Context) {
  if(!rows[0]||rows[0].domain!==hostname)return fail('Origin not allowed',403);
  return new Response(null,{status:204,headers:{...cors(req),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout'}});
 }
-export async function GET(req:Request,{params}:Context){const {id}=await params;if(!await authorize(id,req))return fail('Invalid key or origin',401);const settings=await getSettings();return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:settings.structuredOutputs,web_search:settings.executionProvider==='openai'&&settings.webSearch,function_calling:false,image_inputs:false,file_inputs:false}}, {headers:cors(req)})}
+export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401);return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider==='openai'&&endpoint.web_search===true,function_calling:false,image_inputs:false,file_inputs:false}}, {headers:cors(req)})}
 async function createLog(endpoint:{id:string,domain:string},body:unknown,settings:Settings) {
  const id=randomUUID();
  await pool.query('INSERT INTO uml_logs(id,endpoint_id,domain,request,verdict,reason,terms_version,request_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,endpoint.id,endpoint.domain,JSON.stringify(body),'pending','Request in progress',settings.termsVersion,'pending']);
@@ -54,7 +54,9 @@ export async function POST(req:Request,{params}:Context){
  const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401);
  const headers=cors(req);let body:Record<string,unknown>;
  try {body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error()}catch{return fail('Expected a JSON object',400,headers)}
- const settings={...await getSettings(), terms:endpoint.terms ?? '', termsVersion:endpoint.terms_version};
+ const shared=await getSettings();
+ if (!endpoint.execution_provider || !endpoint.execution_model || endpoint.structured_outputs === null || endpoint.web_search === null) return fail('Endpoint execution settings are not configured',503,headers);
+ const settings={...shared, terms:endpoint.terms ?? '', termsVersion:endpoint.terms_version, executionProvider:endpoint.execution_provider, executionModel:endpoint.execution_model, structuredOutputs:endpoint.structured_outputs, webSearch:endpoint.web_search};
  const logId=await createLog(endpoint,body,settings);
  if(!settings.terms.trim() || !settings.termsVersion){const reason='Usage terms are not configured; request blocked';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail(reason,503,headers)}
  let verdict:{verdict:string,reason:string};
@@ -67,6 +69,7 @@ export async function POST(req:Request,{params}:Context){
  const currentEndpoint=await authorize(id,req);
  if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before execution');return fail('Key revoked',403,headers)}
  if(currentEndpoint.terms_version!==endpoint.terms_version){await finishLog(logId,'failed','Usage terms changed during screening');return fail('Usage terms changed; retry the request',409,headers)}
+ if(currentEndpoint.execution_provider!==endpoint.execution_provider || currentEndpoint.execution_model!==endpoint.execution_model || currentEndpoint.structured_outputs!==endpoint.structured_outputs || currentEndpoint.web_search!==endpoint.web_search){await finishLog(logId,'failed','Execution settings changed during screening');return fail('Execution settings changed; retry the request',409,headers)}
  const allowed=['model','input','instructions','text','stream','store','tools','tool_choice'];
  if(Object.keys(body).some(k=>!allowed.includes(k)) || body.stream===true || (body.store!==undefined && body.store!==false)){const reason='Unsupported Responses API feature';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  if(typeof body.input!=='string'||(body.instructions!==undefined&&typeof body.instructions!=='string')){const reason='Only text input and instructions are supported';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
