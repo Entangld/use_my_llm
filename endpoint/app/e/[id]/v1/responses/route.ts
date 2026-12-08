@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { authorize, cors } from '../../../../../lib/common';
+import { authorize, cors, originAllowed } from '../../../../../lib/common';
 import { pool } from '../../../../../lib/db';
 import { getSettings, type Settings } from '../../../../../lib/settings';
 import { available, ollamaChatUrl } from '../../../../../lib/providers';
@@ -7,14 +7,19 @@ import { nativeGenerate, NativeProviderError } from '../../../../../lib/native-p
 type Context={params:Promise<{id:string}>};
 export const maxDuration=60;
 const fail=(message:string,status:number,headers:HeadersInit={})=>Response.json({error:{message,type:status===401?'authentication_error':'invalid_request_error'}},{status,headers});
+async function allowedCors(req:Request,id:string) {
+ const origin=req.headers.get('origin');
+ if(!origin)return {};
+ const {rows}=await pool.query('SELECT domain FROM uml_endpoints WHERE id=$1 AND revoked=false',[id]);
+ return rows[0]&&originAllowed(origin,rows[0].domain)?cors(req):{};
+}
 export async function OPTIONS(req:Request,{params}:Context) {
  const {id}=await params;const origin=req.headers.get('origin');if(!origin)return fail('Origin required',403);
- let hostname='';try {const u=new URL(origin);if(!['http:','https:'].includes(u.protocol))throw Error();hostname=u.hostname}catch{return fail('Invalid origin',403)}
  const {rows}=await pool.query('SELECT domain FROM uml_endpoints WHERE id=$1 AND revoked=false',[id]);
- if(!rows[0]||rows[0].domain!==hostname)return fail('Origin not allowed',403);
+ if(!rows[0]||!originAllowed(origin,rows[0].domain))return fail('Origin not allowed',403);
  return new Response(null,{status:204,headers:{...cors(req),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout'}});
 }
-export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401);return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,function_calling:false,image_inputs:false,file_inputs:false}}, {headers:cors(req)})}
+export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,function_calling:false,image_inputs:false,file_inputs:false}}, {headers:cors(req)})}
 async function createLog(endpoint:{id:string,domain:string},body:unknown,settings:Settings) {
  const id=randomUUID();
  await pool.query('INSERT INTO uml_logs(id,endpoint_id,domain,request,verdict,reason,terms_version,request_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,endpoint.id,endpoint.domain,JSON.stringify(body),'pending','Request in progress',settings.termsVersion,'pending']);
@@ -59,7 +64,7 @@ async function screen(body:unknown, settings:Settings) {
  return data as {verdict:string,reason:string};
 }
 export async function POST(req:Request,{params}:Context){
- const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401);
+ const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));
  const headers=cors(req);let body:Record<string,unknown>;
  try {body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error()}catch{return fail('Expected a JSON object',400,headers)}
  const shared=await getSettings();

@@ -4,6 +4,7 @@ import { createAuthClient } from "better-auth/react";
 import { FiShield, FiKey } from "react-icons/fi";
 import ConsoleHeader from "./components/ConsoleHeader";
 import ModelTestDialog from "./components/ModelTestDialog";
+import EndpointCreatedDialog from "./components/EndpointCreatedDialog";
 const client = createAuthClient();
 type Endpoint = {
   id: string;
@@ -169,13 +170,13 @@ function EndpointExecutionEditor({
       );
       const data = await r.json();
       if (!r.ok) {
-        setMessage(data.error || "Could not save execution settings");
+        window.alert(data.error || "Could not save execution settings");
         return;
       }
       await onSaved();
       setMessage("Execution settings saved.");
     } catch {
-      setMessage("Could not save execution settings");
+      window.alert("Could not save execution settings");
     }
   }
   return (
@@ -221,13 +222,13 @@ function EndpointTerms({
       );
       const data = await r.json();
       if (!r.ok) {
-        setMessage(data.error || "Could not save terms");
+        window.alert(data.error || "Could not save terms");
         return;
       }
       await onSaved();
       setMessage("Terms saved.");
     } catch {
-      setMessage("Could not save terms");
+      window.alert("Could not save terms");
     }
   }
   return (
@@ -269,8 +270,8 @@ export default function Home() {
       structuredOutputs: false,
       webSearch: false,
     }),
-    [error, setError] = useState(""),
-    [created, setCreated] = useState(""),
+    [error, setErrorState] = useState(""),
+    [created, setCreated] = useState<{baseUrl:string;apiKey:string}|null>(null),
     [endpoints, setEndpoints] = useState<Endpoint[]>([]),
     [settings, setSettings] = useState<Settings>({
       terms: "",
@@ -287,7 +288,12 @@ export default function Home() {
     [testProvider, setTestProvider] = useState<Provider | null>(null),
     [configured, setConfigured] = useState(false),
     [saved, setSaved] = useState("");
+  function setError(message: string) {
+    setErrorState(message);
+    if (message) window.alert(message);
+  }
   async function load() {
+    try {
     const [a, c] = await Promise.all([
       fetch("/api/endpoints"),
       fetch("/api/settings"),
@@ -302,6 +308,9 @@ export default function Home() {
     const config: Settings = await c.json();
     setSettings(config);
     setConfigured(true);
+    } catch {
+      setError("Could not load the console. Please check your connection and try again.");
+    }
   }
   useEffect(() => {
     if (session) void load();
@@ -309,33 +318,39 @@ export default function Home() {
   async function login(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const r = await client.signIn.email({ email, password });
-    if (r.error) setError(r.error.message || "Sign in failed");
+    try {
+      const r = await client.signIn.email({ email, password });
+      if (r.error) setError(r.error.message || "Sign in failed");
+    } catch { setError("Sign in failed. Please check your connection and try again."); }
   }
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const r = await fetch("/api/endpoints", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain, terms: newTerms, ...newExecution }),
-    });
-    const j = await r.json();
-    if (!r.ok) {
-      setError(j.error || "Could not create endpoint");
-      return;
+    try {
+    let confirmRevokeIds: string[] = [];
+    while (true) {
+      const r = await fetch("/api/endpoints", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, confirmRevokeIds }),
+      });
+      const j = await r.json();
+      if (r.status === 409 && Array.isArray(j.confirmRevokeIds)) {
+        if (!window.confirm("An active endpoint already exists for this domain. Creating a new one will revoke its current API key, and applications using that key will stop working. Continue?")) return;
+        confirmRevokeIds = j.confirmRevokeIds;
+        continue;
+      }
+      if (!r.ok) {
+        setError(j.error || "Could not create endpoint");
+        return;
+      }
+      setCreated({baseUrl:window.location.origin + j.basePath,apiKey:j.apiKey});
+      setDomain("");
+      setNewTerms("");
+      await load();
+      break;
     }
-    setCreated(
-      "Base URL: " +
-        window.location.origin +
-        j.basePath +
-        "\nAPI key: " +
-        j.apiKey +
-        "\nSave this key now. It will not be shown again.",
-    );
-    setDomain("");
-    setNewTerms("");
-    await load();
+    } catch { setError("Could not create endpoint. Please check your connection and try again."); }
   }
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -361,11 +376,13 @@ export default function Home() {
   }
   async function revoke(id: string) {
     if (!confirm("Revoke this endpoint key?")) return;
+    try {
     const r = await fetch("/api/endpoints/" + encodeURIComponent(id), {
       method: "DELETE",
     });
     if (!r.ok) setError("Could not revoke the key");
     else await load();
+    } catch { setError("Could not revoke the key. Please check your connection and try again."); }
   }
   return (
     <main className="mx-auto max-w-6xl px-5 pt-0 pb-8 md:px-10">
@@ -450,6 +467,7 @@ export default function Home() {
             </section>
           )}
           {testProvider && <ModelTestDialog key={testProvider} provider={testProvider} models={Array.from(new Set([...(settings.guardProvider===testProvider?[settings.guardModel]:[]),...endpoints.filter(e=>e.execution_provider===testProvider).map(e=>e.execution_model || '')].filter(Boolean)))} onClose={()=>setTestProvider(null)}/>}
+          {created && <EndpointCreatedDialog baseUrl={created.baseUrl} apiKey={created.apiKey} onClose={()=>setCreated(null)}/>}
           <div className="grid lg:grid-cols-2 gap-6 mb-6">
             <section className="card console-card console-form-panel border h-fit">
               <div className="card-body">
@@ -459,7 +477,8 @@ export default function Home() {
                 </div>
                 <p className="console-muted">
                   One key per application. Use a hostname or localhost for local
-                  development.
+                  development. Creating another endpoint for the same hostname
+                  revokes its existing keys. The www and non-www forms are treated as the same hostname.
                 </p>
                 <form onSubmit={create} className="grid gap-3 mt-2">
                   <input
@@ -492,11 +511,6 @@ export default function Home() {
                     Create endpoint
                   </button>
                 </form>
-                {created && (
-                  <pre className="console-surface rounded-xl p-4 text-sm">
-                    {created}
-                  </pre>
-                )}
               </div>
             </section>
             <section

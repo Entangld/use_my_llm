@@ -69,6 +69,11 @@ p.console-accent { width: fit-content; background: #fdd002; }
 .model-test-content h2 { font-size: 1.45rem; font-weight: 700; }
 .model-test-guide-link { text-decoration: underline; text-underline-offset: 3px; }
 .model-test-close { border: 0; background: transparent; color: var(--ink); font-size: 1.75rem; line-height: 1; cursor: pointer; }
+.created-value { display: flex; align-items: center; gap: 12px; margin-top: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.created-value code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.created-copy { flex: none; border: 0; padding: 4px; background: transparent; color: var(--muted); font-size: 1.25rem; cursor: pointer; }
+.created-copy:hover, .created-copy:focus-visible { color: var(--ink); }
+.created-copy:focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
 .model-test-result { margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
 .model-test-result pre { margin-top: 8px; max-height: 240px; overflow: auto; }
 .model-test-result a { text-decoration: underline; }
