@@ -1,0 +1,155 @@
+{
+  "http_status": 200,
+  "response": {
+    "id": "resp_089f372a06a9903a016b17f0edb5a087d0ab4369f4307ab5f5",
+    "object": "response",
+    "created_at": 1796731117,
+    "status": "completed",
+    "access_programs": null,
+    "background": false,
+    "billing": {
+      "payer": "developer"
+    },
+    "completed_at": 1796731121,
+    "error": null,
+    "frequency_penalty": 0,
+    "image": {
+      "context_compression": "disabled"
+    },
+    "incomplete_details": null,
+    "input_transformations": [],
+    "instructions": null,
+    "max_output_tokens": null,
+    "max_tool_calls": null,
+    "model": "gpt-4.1-2025-04-14",
+    "moderation": null,
+    "output": [
+      {
+        "id": "ws_089f372a06a9903a016b17f0ede57c87d0b4f0a149aed83cd7",
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+          "type": "search",
+          "queries": [
+            "Use web search to find the latest available NASA Artemis mission update. Summarize one verifiable fact and provide the source name and the exact URL of the page supporting it."
+          ],
+          "query": "Use web search to find the latest available NASA Artemis mission update. Summarize one verifiable fact and provide the source name and the exact URL of the page supporting it."
+        }
+      },
+      {
+        "id": "msg_089f372a06a9903a016b17f0f0c82487d09f5518fe7e3df86a",
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "output_text",
+            "annotations": [],
+            "logprobs": [],
+            "text": "{\"fact\":\"NASA’s Artemis III mission, scheduled for launch in 2027, will send four astronauts aboard the Orion spacecraft into low Earth orbit to test rendezvous, docking, habitation, and operational procedures with commercial lunar lander test systems developed by Blue Origin and SpaceX.\",\"source_name\":\"NASA (“NASA’s Artemis III Mission to Test Future Moon Lander Operations” article)\",\"source_url\":\"https://www.nasa.gov/missions/artemis/nasas-artemis-iii-mission-to-test-future-moon-lander-operations/\"}"
+          }
+        ],
+        "role": "assistant"
+      }
+    ],
+    "parallel_tool_calls": true,
+    "presence_penalty": 0,
+    "previous_response_id": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": "in_memory",
+    "reasoning": {
+      "context": null,
+      "effort": null,
+      "summary": null
+    },
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "store": false,
+    "temperature": 1,
+    "text": {
+      "format": {
+        "type": "json_schema",
+        "description": null,
+        "name": "mission_update",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "fact": {
+              "type": "string"
+            },
+            "source_name": {
+              "type": "string"
+            },
+            "source_url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "fact",
+            "source_name",
+            "source_url"
+          ],
+          "additionalProperties": false
+        },
+        "strict": true
+      },
+      "verbosity": "medium"
+    },
+    "tool_choice": "required",
+    "tool_usage": {
+      "image_gen": {
+        "input_tokens": 0,
+        "input_tokens_details": {
+          "image_tokens": 0,
+          "text_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "image_tokens": 0,
+          "text_tokens": 0
+        },
+        "total_tokens": 0
+      },
+      "web_search": {
+        "num_requests": 1
+      }
+    },
+    "tools": [
+      {
+        "type": "web_search",
+        "return_token_budget": "default",
+        "search_content_types": [
+          "text"
+        ],
+        "search_context_size": "medium",
+        "user_location": {
+          "type": "approximate",
+          "city": null,
+          "country": "US",
+          "region": null,
+          "timezone": null
+        }
+      }
+    ],
+    "top_logprobs": 0,
+    "top_p": 1,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 17583,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 2304
+      },
+      "output_tokens": 125,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 17708
+    },
+    "user": null,
+    "metadata": {}
+  }
+}

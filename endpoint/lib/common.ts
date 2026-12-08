@@ -11,6 +11,6 @@ export async function authorize(id:string, req:Request) {
  const endpoint=rows[0]; if(!endpoint) return null;
  const origin=req.headers.get('origin');
  if(origin){try {const parsed=new URL(origin); if (!['http:','https:'].includes(parsed.protocol) || parsed.hostname!==endpoint.domain) return null;}catch{return null}}
- return endpoint as {id:string,domain:string,terms:string|null,terms_version:number|null,execution_provider:'openai'|'ollama'|null,execution_model:string|null,structured_outputs:boolean|null,web_search:boolean|null};
+ return endpoint as {id:string,domain:string,terms:string|null,terms_version:number|null,execution_provider:'openai'|'ollama'|'anthropic'|'gemini'|null,execution_model:string|null,structured_outputs:boolean|null,web_search:boolean|null};
 }
 export function cors(req:Request): Record<string,string>{ const origin=req.headers.get('origin'); return origin ? {'Access-Control-Allow-Origin':origin,'Vary':'Origin'} : {} }

@@ -84,6 +84,8 @@ def main(local=False):
                    ("DATABASE_URL", database), ("BETTER_AUTH_SECRET", secret),
                    ("BETTER_AUTH_URL", origin), ("ADMIN_EMAIL", email)]) + "\n"
                + 'OPENAI_API_KEY=""\n'
+               + 'ANTHROPIC_API_KEY=""\n'
+               + 'GEMINI_API_KEY=""\n'
                + ('OLLAMA_BASE_URL="http://localhost:11434"\n' if local else 'OLLAMA_BASE_URL=""\n'))
     try:
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

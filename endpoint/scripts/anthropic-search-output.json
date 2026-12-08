@@ -1,0 +1,128 @@
+{
+  "http_status": 200,
+  "response": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChpEkdApHNGgQJUU1dnfk",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "server_tool_use",
+        "id": "srvtoolu_011SnemRgCQw9uNMWGB8XWiM",
+        "name": "web_search",
+        "input": {
+          "query": "NASA Artemis update December 2026"
+        },
+        "caller": {
+          "type": "direct"
+        }
+      },
+      {
+        "type": "web_search_tool_result",
+        "tool_use_id": "srvtoolu_011SnemRgCQw9uNMWGB8XWiM",
+        "content": [
+          {
+            "type": "web_search_result",
+            "title": "Artemis II News and Updates - NASA",
+            "url": "https://www.nasa.gov/artemis-ii-news-and-updates/",
+            "encrypted_content": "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",
+            "page_age": "238 days ago"
+          },
+          {
+            "type": "web_search_result",
+            "title": "Artemis News and Articles - NASA",
+            "url": "https://www.nasa.gov/artemis-news-and-articles/",
+            "encrypted_content": "EtEFCioIFhgCIiQzYTMwYWVjMS00YzYzLTRlODktOTY2Mi1lMzQ0MzNhN2Y0OTgSDL/j7k/e3ShBtZs86RoMeZ5ts8Yw2B04Xls5IjBhycb/SlIHAswQm+atv+1gtmTYEuIXUxmQVBnbz8WxAAUDEqDuCgz0mJlX1mRvMXoq1ARZhhJAdvqf3TfllwmAa4jsJHlwXCwbL096WXGa3F9OlgXHXa6h7NhooRD9FeBperIejRhZlj7HYVG7Nwk5ATT1fRiHm2rC7RJnKKI8c+56ENotGWT0z68nCclW5trm0rfAXuQ7AcwcvKlOR+en2mrzmgiXq93tpE6iU2RyBp+pjqkjyyBNsYZ70zldaoYNsvxOIWInS4AKsNjZ9T/lHn6yedgZkVa3yOK8mKZmPjBmVFPqKdAFzXuvHEgUXagcSY9hsSWacAIAMZfx7ibI350trVgsjBKx0bZA5nG9PD+IpuAT58bakXY3Mj0mAq8rgvpVCI3QUOe3Z+gvqaw+qfxbo/jbMTm9P2kSR4cQAHhG6NsQGT4m8oFkOmGkTBRCZfwz/htRh+/70WYoedjFv2/159Lf0M2W3LcIVWNq0L946OVme24KH3lroowB9lROcRA54YmnMXCYlvRhmKpkLQNNbnSFNInAgKhQv2czY8mp/ebCmUcKFwkWIxL2uEn7RgO0LPUaX2V8vu682bl32J4pb7CnhbvLhV7xQhCftj2sd0dqjF11QpNMdX3RYj71B3D+ouus7vtM7/Dvgzk2Ehh5iHvL/3BplFvi31ng4+pchse0+9SoqaX3m7wtj4YFeOzgkiXOcoCPKWe7pUpvJEZIKnFsFco7sG2nBpEoQK4Bw8X3cHUT0nckSw47uDV8wsO0goEDpcut2eF2PnSfAH7iKYlqLhVyChpHPlFcmAddNcpUnnbXuYArE/owYR/oxCORZhySDURLwiQ4AWmn9EAnWNnZkxgD",
+            "page_age": "255 days ago"
+          },
+          {
+            "type": "web_search_result",
+            "title": "Artemis IV",
+            "url": "https://en.wikipedia.org/wiki/Artemis_IV",
+            "encrypted_content": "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",
+            "page_age": null
+          },
+          {
+            "type": "web_search_result",
+            "title": "Artemis News - NASA",
+            "url": "https://www.nasa.gov/artemis-news/",
+            "encrypted_content": "ErMGCioIFhgCIiQzYTMwYWVjMS00YzYzLTRlODktOTY2Mi1lMzQ0MzNhN2Y0OTgSDMWhTdc8XLTvGReioBoMcesvPJeiqFhXsgRtIjD7OkJ59dU2vacmhCOtx2lTivCfg6ipTSNWmATiv/emxcOHl2kCcoSuLSuC9OyXDrcqtgX+LtFSFFKskkC+UKl5Tev9V6vS9z+J02tYRnOGG9Mo5MRm4wAwBhN/yNVeVZejM00r/YLRRrYX0A87px84gMgyV747uQ+j5eORnyQQ+8gLhVsJ/BbTbCNOFtowrkmOXQinPiEirZa4FodDuvpjmOyzmGHEGruDfAVoWX27E4Ffymt9lYwuLaoOUqJgfeKxGKiF4ditdP/X8zDbtpsksOrCGiZqAAfJTXZ73ivlM0RkJsiuGWTt+q+Xu8xCWbHsipIkjYdFpRyZOdF2asGlhB2bNG+RToPQ08PeH+llx6bWdzRdBmkIGz8sNyPjlf1tHjwpct8n/80xtjk2oDI4QIMU4RpFo2T1dTELe+bLDpaswqqZ7Ov89LPem+OE8VzZ+GiP/cfAwYS5BfcMWvlqGZEE0MMHOufb895hRHNkhbNltqCZgttT3iwxl6nnBM/UUERAk7S6RljVYzxu/1hWcedLyLmWt0J461UkECgN1nmrbfqpWZvW/th7zTDimDMZGtJtk+ked3vwKjLSJtxhTLLfF2XGrYVgZzbJ1cES8epnxrSJLoZDLBXusEBsaoYjy2kgjViY2TMky/vm73n8sceuKdiavySbj/XijOZiwYla7eJhaj4ER5sI+szZK6+xOVLHg+z6JqiDgZo+9RalHhb5GaE8PZcnS0cs939n85fHQmXWwMaEAdfiyF48RrhZuqNNB0ppE7pIc8+Uwa/vftlGKb96NJWk4LCLcI74/0w9u4Z3E1wNOF9FHWH9eMb/JbCEwgke39VB2LZDB6ceIZ7JgvAneJFzp3nAYQ9DluGing84ou5UsA+JCi4wiXGoY3SBRtrQV2QU8n/4y0ui82nvMFDzjUklFEg5CoI6sFbjW6c6RdLSkiDwSVHmO5Iu5hMDeZXrsidxVoVKnKQsA3lX+3mjG3nkGAM=",
+            "page_age": "112 days ago"
+          },
+          {
+            "type": "web_search_result",
+            "title": "List of Artemis astronauts",
+            "url": "https://en.wikipedia.org/wiki/List_of_Artemis_astronauts",
+            "encrypted_content": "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",
+            "page_age": null
+          },
+          {
+            "type": "web_search_result",
+            "title": "Artemis V",
+            "url": "https://en.wikipedia.org/wiki/Artemis_V",
+            "encrypted_content": "EtENCioIFhgCIiQzYTMwYWVjMS00YzYzLTRlODktOTY2Mi1lMzQ0MzNhN2Y0OTgSDMJpndLSTe6lPeQ+nxoMJ4j7eEeVN42alc7tIjDQqqhHJFACF/HKd1keF8I8wSgFEjSP0onrPxmhS4oKXnitunSo44dVun9Ji+NcA00q1AxKAXLXRcN/LLQkjQnXLLNMXdY0er8bEynLSLjR1tGq6jdwEg/xIxfE/jwxi+yEGYiUA3onQBID9lDo/mhHY7cAdHl2A4BVwAtj2SxumXYNdgYQenYI6gZ9+efLemLMqetMsV7ZUyJjrcjWEbv5snGD58lJa7VInsc1S57NxAuVVTbn7bdYZ2UuNynTA5IbBpe4FoDKZuZRRnkLPnVY3sQfrLBwjwLaVSKeKff7a8PL5JgK8bHVzDSTOIDTyeyVgJOtU9xRcKVrZ1ZJ8k9hpLFvkn3FISUANni2B9ZDGVsNbwS6IpNw+3UXGNTuzrQuCTzX4yP/4+2ZVBC/Ith9PuUiq0CJChehsh9bxnCFag9eHtKKhBqdCX4P7rgR761H8Q4ypOlHNUbJKlAf4TYe3pif1vVTTE9b1HVNgQ3hOIwBI7HqVK8RprM3OzaTzC9ETZftVIAZMCSxL9TmJqC3IcHtnPoNZ49u9aQzTtlyCAZMsX2yUreJ+PLCFMdts3Rj2zcuoAvoCYNaR8Co+U14kJHHMeLgbm9GL6bD0a/lsa/3cC3bMp2cE///1mTE1I8pogB/Dw7WY6FHHW4so7OK2HgbUK33tQSEeBOh68UZFfcnrz30xPjmRPpSwmn/DXF6u1hOw9nQ2zOb0RSkBFcQ9ouDF0Sw4r2Vjz4PLxNrrzkSxmgDlvbM/pseknraHO5J09iPwFs73wwxjqIKeen2OSC3bCeyO3DwezC9vY91uYh+LFHfo+zyH0V2gEuBRUsYxTEVMAdJcdFQxW3rj6xkpY9n33p5tuRFOD8DC0XyPhaJX3Y0UIUpV/zSg94Kb3R8t/RNRxRS/qcsQk3So2J3NXBHgo8UKYtlpV5hdPTrbsjObie5ASNqlvxFw6tlcGrymfOULIYtx/ZN7ZpJuCmr1avY8ZUU5Hez05UdOtP1GEy1KRRwHdjhY+6O2+6m+Lq5O2NglSjzpXpK7lH/eC0bBO0rxdMmXpam2mpGf/bj6zK/aCoD6HZjO4L5RtxVLkjerr7v4w/SBf7433Y6HcPT78I2t2KRcpAxEFjW6q4wRmBj14TrY+rhkr7fqUcN5+c+GF2D14ApFmt9FvMWOsB/0aZYE7/GuctzqHJIU3EWeSW/Eei5p3/BLzu1Td4cRDW+9quyhzss/NLmMrUJiXdBG+GdyCODKq/cN4Fe9jXoh4uxTDrxEV0S1YmF6StsCwW1/4/M69YCoKKgjOo5mdqFZR1R31A+86aazpxJaOa91q0OSW1Wi63o6PBsqpjTMHyn2mIR3UbPmCd95fF0yHozCz6HMlApHSv2Nvoc2LMnRCYXNEEdWS3IFJKOxR/KUaPNRTRGY03Z15q0/Y+94NrTqCXkC9Q36hOOgnaESdU8xYBmlyTr1x4mVQKTw6ORihQAZNlAiiwe4hPAUn2PwC25nGE+IyJdjaTxtubjnQObGcT952PZ7eXhpD8fkBcC78fWVuuMgqvIkyHJKIM9/Wjq43EbexGbKktiX9ymE6VCx2FB1z3+a9pBiO4QWa9I93LG4b4v3zkSmsJD07NZJM13cjS3a/PV7CV9s0RlTAnhQOKk7W2uuU9JSmztKqTbrXhWYvDzcfUT/9RJ07Jdr7a8Gp1uUkEEgPoZG+jw+0BJz/8tYY8IvMBOTUHCRIxOXYGLDcHpdOc7iHc256ZvWeRELzp9Xs1qJcTOFbd6+3OtPHMPdXNO+y2GzLiss1yw5/mU4ghA+HqMESgxBlC6a0X8IUT5icjECiVY+UflN0pLySgcxHnOmak+TznFWaKtqCeFBiy1xKLABKVUWH24On8RaUexTKGJtJjQ0MLo3abcQeMoAGi6chYdFJHzEx8Y+ZcF8hXLVsiMbyT9/5XAwaQEwsxYjN1zWiczH5V9NVLI+s5sK0VBgeorQfouQrSbrQ/8fa6eEoERj9Dij2AL26nljALf1OLTwxONnloINl28EMBZ/QtmguBhflQFodPv312FcFkcRRU7hMH7R/dCt3+TH0Vm+4MWLFaMCNlcxSTMvtX/UHOAjXsMG7OoWhtCYLp8ziryvLxpPDF8xAr7osb9hiBu9LxMn9ZsRjlFd8TLFh0EugO5mEyoG3/k+JRlpwcoBxZw9t8CfpKrvTQS2vMWh1HD8lkco8wmNBpczEapuOz6BnjsUtkYAw==",
+            "page_age": null
+          },
+          {
+            "type": "web_search_result",
+            "title": "Artemis I",
+            "url": "https://en.wikipedia.org/wiki/Artemis_I",
+            "encrypted_content": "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",
+            "page_age": null
+          },
+          {
+            "type": "web_search_result",
+            "title": "Artemis: NASA’s Program to Return Humans to the Moon",
+            "url": "https://www.congress.gov/crs-product/IF11643",
+            "encrypted_content": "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",
+            "page_age": "21 days ago"
+          },
+          {
+            "type": "web_search_result",
+            "title": "NASA Artemis Program Timeline 2026: Missions, Dates & ...",
+            "url": "https://www.spacelaunchschedule.com/news/artemis-program-timeline/",
+            "encrypted_content": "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",
+            "page_age": "36 days ago"
+          }
+        ],
+        "caller": {
+          "type": "direct"
+        }
+      },
+      {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "CAQSsgYKEAgUGAI4AUIIdGhpbmtpbmcSDCH0+GjsuMi5KLGTmRoMRXvwRx8PPPLc4u7nIjB7JFmFQemFQF7bkWgYdWQxzHELSaG+Of59WDz0tFtfPFTLrYx7p9LEvkQPg46thx4qzwWmQg9bYWx0WbDs+IA7eFgp3k/LGN5k/KUugGPUI89avDRFkDNPvHpaaFlUderLBLOsBSmZRtbFNFbIPA/7gsf/25NSlRKloequEeUdqH4gSfZYM0ofyci3Dq++45zWJnfanVUL6fAvkGRDWD3nVDM6a3MxHRT+pDwDg3h0GHv5eCn0Mk1oZfhj7fyTY+E9P5S1RNBBdUxGE0E3x7rBYz2SvZ5PS8LF5D0dIm6wLDRAvP1v+oCvsnht4ECeyv5S8gDZbIJAQXRRMjUDGy+qpJFHF1t3kXC84IoTTkoMYvOTu6X4va+I748t69QKKIgbQw/jXGTTyUryQn0/JVWqV+q51gaQH5YmBlnjNZg8wl79x4T118/4Tfv1NpFxfObORQaBL7yAMPa7FHk1I81EPVhf35CJkUCsgqw+UtiS+RtXO5wAZObBJU0y1S9W1IunqyztJ91iDJJgtNptwAEjpbocN53+5+aE0W7BstHkooovov/UaqwggrsJMgiJgwvEOdhK1q4fM4fBI/ZU8eM2nGdH6+xLcKWOwTIEq6aqJXOz0vv3fWPS5So7Sn2tsCSRe4aP5y6s4cnPeyjHDNDaJRMPIaHhlsygtnKYAyhJWFXYDrv1Qf9qdUV1jXLiObKMd4OTjrOf8QO18urohyAy7U9B5SkWAKrcBcrWwLXHk5cBdyhMbZ9mKFqis9KSh4hR/KR9cKzgrg0E/1uEns6gLEF1c00/KkD9AE32BUXxv4lBAd0XhjWZSGl+mvdqC/+ORE39MSH2yNYY35fkajLbujvgyqj6MxxSbHq0DGmTwND+cEFTtDembwL2Bop8v/EpEBptotE0K6r6NdMUI/1zDYim0GJ3gm1HuM7zEGa2/UaAiiZfUTTgYBgU91pR7IVXo+9JLIdUOCxgwenvg+DMookoWLMn+vJ3DFW/TN17Emn/s8cLC4l/IvouQx+0/Y5AIBgB"
+      },
+      {
+        "type": "text",
+        "text": "{\"fact\":\"The newest NASA Artemis update I found is dated December 4, 2026. It's an article titled \\\"NASA Volunteers Tracked Artemis II, Could Help Future Missions.\\\" It describes how NASA looked at data that volunteers collected while tracking the Artemis II mission. NASA did this to find new ways to keep spacecraft in contact with Earth as it prepares for future Artemis missions and a long-term human presence on the Moon. The URL below goes to NASA's Artemis news listing page, which shows this item with its date. It isn't a link to the article itself.\",\"source_name\":\"NASA – Artemis News and Articles\",\"source_url\":\"https://www.nasa.gov/artemis-news-and-articles/\"}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 12104,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 393,
+      "output_tokens_details": {
+        "thinking_tokens": 92
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "server_tool_use": {
+        "web_search_requests": 1,
+        "web_fetch_requests": 0
+      }
+    },
+    "diagnostics": null
+  }
+}

@@ -1,11 +1,11 @@
 import { isAdmin } from '../../../lib/auth';
 import { pool } from '../../../lib/db';
 import { getSettings } from '../../../lib/settings';
-import { providerAvailability, type Provider } from '../../../lib/providers';
+import { additionalProviderCredentials, providerAvailability, type Provider } from '../../../lib/providers';
 
 export async function GET(req: Request) {
   if (!await isAdmin(req.headers)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  return Response.json({ ...await getSettings(), availability: providerAvailability() });
+  return Response.json({ ...await getSettings(), availability: providerAvailability(), additionalCredentials: additionalProviderCredentials() });
 }
 
 export async function PUT(req: Request) {
@@ -14,7 +14,7 @@ export async function PUT(req: Request) {
   try { body = await req.json(); } catch { return Response.json({ error: 'Expected a JSON object' }, { status: 400 }); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({ error: 'Expected a JSON object' }, { status: 400 });
   const { terms, guardModel, executionModel, guardProvider, executionProvider, structuredOutputs, webSearch } = body as Record<string, unknown>;
-  if (typeof webSearch !== 'boolean' || typeof structuredOutputs !== 'boolean' || !['openai', 'ollama'].includes(guardProvider as string) || !['openai', 'ollama'].includes(executionProvider as string) || typeof terms !== 'string' || terms.length > 20000 ||
+  if (typeof webSearch !== 'boolean' || typeof structuredOutputs !== 'boolean' || !['openai', 'ollama', 'anthropic', 'gemini'].includes(guardProvider as string) || !['openai', 'ollama', 'anthropic', 'gemini'].includes(executionProvider as string) || typeof terms !== 'string' || terms.length > 20000 ||
       typeof guardModel !== 'string' || !guardModel.trim() || guardModel.length > 200 ||
       typeof executionModel !== 'string' || !executionModel.trim() || executionModel.length > 200 ||
       /[\r\n]/.test(guardModel) || /[\r\n]/.test(executionModel)) {
@@ -39,7 +39,7 @@ export async function PUT(req: Request) {
       ON CONFLICT (id) DO UPDATE SET terms = EXCLUDED.terms, guard_model = EXCLUDED.guard_model, execution_model = EXCLUDED.execution_model, terms_version = EXCLUDED.terms_version, guard_provider = EXCLUDED.guard_provider, execution_provider = EXCLUDED.execution_provider, structured_outputs = EXCLUDED.structured_outputs, web_search = EXCLUDED.web_search`,
       [settings.terms, settings.guardModel, settings.executionModel, version, settings.guardProvider, settings.executionProvider, settings.structuredOutputs, settings.webSearch]);
     await client.query('COMMIT');
-    return Response.json({ ...settings, termsVersion: version, availability });
+    return Response.json({ ...settings, termsVersion: version, availability, additionalCredentials: additionalProviderCredentials() });
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

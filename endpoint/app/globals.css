@@ -59,6 +59,24 @@ a { color: inherit; }
 p.console-accent { width: fit-content; background: #fdd002; }
 .console-error { color: var(--error); }
 .console-success { color: var(--success); }
+.provider-status-list { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 0; padding: 0; list-style: none; }
+.provider-status-list li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.provider-test-button { color: var(--success); background: transparent; border: 0; padding: 2px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
+.provider-test-button:focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+.model-test-dialog { width: min(580px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px #0006; }
+.model-test-dialog::backdrop { background: #0009; }
+.model-test-content { padding: 24px; }
+.model-test-content h2 { font-size: 1.45rem; font-weight: 700; }
+.model-test-guide-link { text-decoration: underline; text-underline-offset: 3px; }
+.model-test-close { border: 0; background: transparent; color: var(--ink); font-size: 1.75rem; line-height: 1; cursor: pointer; }
+.model-test-result { margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
+.model-test-result pre { margin-top: 8px; max-height: 240px; overflow: auto; }
+.model-test-result a { text-decoration: underline; }
+.provider-help { position: relative; }
+.provider-help-button { border: 0; padding: 2px; background: transparent; color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.provider-help-button:focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+.provider-tooltip { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: max-content; max-width: min(260px, 70vw); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--ink); box-shadow: 0 6px 20px #0003; font-size: .85rem; visibility: hidden; }
+.provider-help:hover .provider-tooltip, .provider-help:focus-within .provider-tooltip { visibility: visible; }
 .btn.console-primary { background: #fdd002; border-color: #fdd002; color: #171717; font-weight: 700; }
 .btn.console-primary:hover { background: #e9b400; border-color: #e9b400; }
 .btn.console-primary:disabled { opacity: .55; }

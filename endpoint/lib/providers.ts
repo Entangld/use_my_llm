@@ -1,6 +1,9 @@
-export type Provider = 'openai' | 'ollama';
+export type Provider = 'openai' | 'ollama' | 'anthropic' | 'gemini';
 export function providerAvailability(): Record<Provider, boolean> {
-  return { openai: !!process.env.OPENAI_API_KEY?.trim(), ollama: !!process.env.OLLAMA_BASE_URL?.trim() };
+  return { openai: !!process.env.OPENAI_API_KEY?.trim(), ollama: !!process.env.OLLAMA_BASE_URL?.trim(), anthropic: !!process.env.ANTHROPIC_API_KEY?.trim(), gemini: !!process.env.GEMINI_API_KEY?.trim() };
+}
+export function additionalProviderCredentials() {
+  return { anthropic: !!process.env.ANTHROPIC_API_KEY?.trim(), gemini: !!process.env.GEMINI_API_KEY?.trim() };
 }
 export function ollamaChatUrl(): string {
   const base = process.env.OLLAMA_BASE_URL;
