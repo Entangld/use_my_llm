@@ -72,6 +72,9 @@ input {
     text-decoration: none;
     color: inherit;
 }
+.navlinks a.nav-github { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border: 1px solid #fdd002; border-radius: 8px; background: #171717; color: #fdd002; font-weight: 700; }
+.navlinks a.nav-github:hover, .navlinks a.nav-github:focus-visible { background: #333; color: #fdd002; }
+.navlinks a.nav-github:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .nav-toggle { display: none; }
 @media (max-width: 760px) {
     .nav:has(.nav-menu) { justify-content: space-between; flex-wrap: nowrap; }
@@ -82,6 +85,7 @@ input {
     .nav-menu .navlinks-open { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
     .nav-menu .navlinks a { padding: 10px 12px; border-radius: 6px; }
     .nav-menu .navlinks a:hover, .nav-menu .navlinks a:focus-visible { background: #80808033; }
+    .nav-menu .navlinks a.nav-github:hover, .nav-menu .navlinks a.nav-github:focus-visible { background: #333; color: #fdd002; }
 }
 .landing-hero {
     display: grid;
@@ -928,7 +932,7 @@ body {
 .iconbox, .test-empty-icon { background: #f1f2f4; color: #4b5563; }
 .test-back, .response-details summary, .source-links a { color: #4b5563; }
 .test-form :is(input, textarea):focus-visible { outline-color: #4b5563; }
-.navlinks a:not(.secondary):hover, .test-back:hover, .response-details summary:hover { color: #4b5563; }
+.navlinks a:not(.secondary):not(.nav-github):hover, .test-back:hover, .response-details summary:hover { color: #4b5563; }
 .diagram, .tester-callout, .docs code, .response-details pre, .test-empty, .test-form .test-warning {
     background: var(--surface);
     border-color: #d1d5db;
@@ -943,7 +947,7 @@ body {
     .iconbox, .test-empty-icon { background: #25272a; color: #d1d5db; }
     .test-back, .response-details summary, .source-links a { color: #d1d5db; }
     .test-form :is(input, textarea):focus-visible { outline-color: #d1d5db; }
-    .navlinks a:not(.secondary):hover, .test-back:hover, .response-details summary:hover { color: #d1d5db; }
+    .navlinks a:not(.secondary):not(.nav-github):hover, .test-back:hover, .response-details summary:hover { color: #d1d5db; }
     .diagram, .tester-callout, .docs code, .response-details pre, .test-empty, .test-form .test-warning {
         background: var(--surface);
         border-color: #484c52;

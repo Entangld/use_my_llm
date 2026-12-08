@@ -1,14 +1,14 @@
 import NavLinks from "./components/NavLinks";
 import Brand from "./components/Brand";
 import HeroDiagram from "./components/HeroDiagram";
-import { FiShield, FiActivity, FiKey, FiCheckCircle } from "react-icons/fi";
+import { FiShield, FiActivity, FiKey } from "react-icons/fi";
 export default function Home() {
   return (
     <>
       <div className="wrap">
         <nav className="nav">
           <Brand />
-          <NavLinks home />
+          <NavLinks />
         </nav>
         <header className="landing-hero">
           <div>
@@ -125,34 +125,6 @@ export default function Home() {
             <a className="primary" href="/test">
               Open endpoint tester
             </a>
-          </div>
-        </section>
-        <section className="section" id="docs">
-          <div className="eyebrow">Get started</div>
-          <h2>Run it your way.</h2>
-          <p className="section-intro">
-            The endpoint application includes a private console and a
-            Responses-style endpoint. Start with the repository README for setup
-            and configuration details.
-          </p>
-          <div className="docs">
-            <h3>Start the server</h3>
-            <code>
-              {
-                "cd use_my_llm_endpoint\ncp .env.example .env.local\n# Configure your database, admin email, guard and Ollama server\nnpm install\n# Follow the README to initialize the database and admin account\nnpm run dev"
-              }
-            </code>
-            <p className="section-intro">
-              <FiCheckCircle style={{ display: "inline" }} /> Open the console
-              at localhost:3000 to create your first endpoint.
-            </p>
-            <p className="section-intro">
-              The screening provider receives request content, including when
-              your serving model runs locally. Choose a local guard if you want
-              screening to stay on your Ollama server. Model screening can make
-              mistakes; review your logs and protect your server with HTTPS when
-              exposing it.
-            </p>
           </div>
         </section>
         <footer className="foot">
