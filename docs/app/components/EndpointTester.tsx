@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import OpenAI, { APIError } from 'openai';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 
@@ -51,6 +51,7 @@ function sourceLinks(value:unknown):{url:string,title:string}[] {
 export default function EndpointTester(){
  const [base,setBase]=useState(''),[key,setKey]=useState(''),[allowed,setAllowed]=useState(''),[denied,setDenied]=useState('');
  const [results,setResults]=useState<Result[]>([]),[busy,setBusy]=useState(false);
+ useEffect(()=>{const value=new URLSearchParams(window.location.search).get('base');if(value){try{const url=new URL(value);if(['http:','https:'].includes(url.protocol))setBase(url.href.replace(/\/$/,''))}catch{}}},[]);
  async function test(e:React.FormEvent){
   e.preventDefault();setBusy(true);setResults([]);
   const baseURL=base.trim().replace(/\/$/,''), url=baseURL+'/responses', headers={Authorization:'Bearer '+key.trim(),'Content-Type':'application/json'};
@@ -123,7 +124,7 @@ export default function EndpointTester(){
     if(r.status>=200&&r.status<300)throw Error('The request was accepted; the guard did not block it.');
     throw Error(`HTTP ${r.status}: ${message||'The response did not confirm a terms violation and revocation.'}`);
    });
-  }catch(err){setResults([{test:'Connection and capabilities',status:'Fail',detail:err instanceof Error?err.message:'Connection failed.',response:connectionReply}])}
+  }catch(err){setResults([{test:'Connection and capabilities',status:'Fail',detail:err instanceof TypeError?'Could not reach the endpoint. Check its URL and make sure this page’s hostname is allowed by the endpoint; browser CORS restrictions can hide the underlying error.':err instanceof Error?err.message:'Connection failed.',response:connectionReply}])}
   finally{setBusy(false)}
  }
  return <div className="test-workspace"><section className="test-panel" aria-labelledby="configuration-title"><div className="test-panel-header"><span className="test-kicker">01 / CONFIGURATION</span><h2 id="configuration-title">Set up your test</h2><p>Use a dedicated endpoint key for the hostname running this page. Do not enter a provider API key.</p></div><form onSubmit={test} className="test-form">
