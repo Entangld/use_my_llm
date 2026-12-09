@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { createAuthClient } from "better-auth/react";
 import { FiShield, FiKey } from "react-icons/fi";
 import ConsoleHeader from "./components/ConsoleHeader";
-import ModelTestDialog from "./components/ModelTestDialog";
+import type { CatalogModel } from "./components/ModelCatalog";
+import ModelSelect from "./components/ModelSelect";
 import EndpointCreatedDialog from "./components/EndpointCreatedDialog";
 const client = createAuthClient();
 type Endpoint = {
@@ -40,57 +41,19 @@ function ExecutionFields({
   value,
   onChange,
   availability,
+  models,
 }: {
   value: Execution;
   onChange: (value: Execution) => void;
   availability: Record<Provider, boolean>;
+  models: CatalogModel[];
 }) {
   return (
     <fieldset className="border console-border rounded-xl p-4 grid gap-3">
       <legend className="font-semibold px-1">
         Execution model and capabilities
       </legend>
-      <label>
-        Provider
-        <select
-          className="select select-bordered w-full mt-1"
-          value={value.executionProvider}
-          onChange={(e) => {
-            const executionProvider = e.target.value as Provider;
-            onChange({
-              executionProvider,
-              executionModel:
-                executionProvider === "openai" ? "gpt-6.1-sol" : executionProvider === "ollama" ? "qwen3:0.6b" : "",
-              structuredOutputs: false,
-              webSearch: false,
-            });
-          }}
-        >
-          <option value="openai" disabled={!availability.openai}>
-            OpenAI{!availability.openai ? " (not configured)" : ""}
-          </option>
-          {value.executionProvider === "ollama" && <option value="ollama" disabled>Ollama (previously configured)</option>}
-          <option value="anthropic" disabled={!availability.anthropic}>Anthropic{!availability.anthropic ? " (not configured)" : ""}</option>
-          <option value="gemini" disabled={!availability.gemini}>Gemini{!availability.gemini ? " (not configured)" : ""}</option>
-        </select>
-      </label>
-      <label>
-        Model identifier
-        <input
-          className="input input-bordered w-full mt-1"
-          value={value.executionModel}
-          maxLength={200}
-          required
-          onChange={(e) =>
-            onChange({
-              ...value,
-              executionModel: e.target.value,
-              structuredOutputs: false,
-              webSearch: false,
-            })
-          }
-        />
-      </label>
+      <ModelSelect label="Execution model" models={models} availability={availability} provider={value.executionProvider} model={value.executionModel} onChange={entry=>onChange({executionProvider:entry.provider as Provider,executionModel:entry.model,structuredOutputs:false,webSearch:false})}/>
       <label className="flex gap-3 items-start">
         <input
           type="checkbox"
@@ -128,10 +91,12 @@ function ExecutionFields({
 function EndpointExecutionEditor({
   endpoint,
   availability,
+  models,
   onSaved,
 }: {
   endpoint: Endpoint;
   availability: Record<Provider, boolean>;
+  models: CatalogModel[];
   onSaved: () => Promise<void>;
 }) {
   const [value, setValue] = useState<Execution>({
@@ -159,6 +124,7 @@ function EndpointExecutionEditor({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setMessage("");
+    if (!availability[value.executionProvider] || !models.some(m=>m.provider===value.executionProvider && m.model===value.executionModel)) { window.alert("Select an added execution model."); return; }
     try {
       const r = await fetch(
         "/api/endpoints/" + encodeURIComponent(endpoint.id),
@@ -189,6 +155,7 @@ function EndpointExecutionEditor({
           value={value}
           onChange={setValue}
           availability={availability}
+          models={models}
         />
         <button className="btn btn-outline btn-sm">
           Save execution settings
@@ -272,6 +239,7 @@ export default function Home() {
     }),
     [error, setErrorState] = useState(""),
     [created, setCreated] = useState<{baseUrl:string;apiKey:string}|null>(null),
+    [models, setModels] = useState<CatalogModel[]>([]),
     [endpoints, setEndpoints] = useState<Endpoint[]>([]),
     [settings, setSettings] = useState<Settings>({
       terms: "",
@@ -285,7 +253,6 @@ export default function Home() {
       availability: { openai: false, ollama: false, anthropic: false, gemini: false },
       additionalCredentials: { anthropic: false, gemini: false },
     }),
-    [testProvider, setTestProvider] = useState<Provider | null>(null),
     [configured, setConfigured] = useState(false),
     [saved, setSaved] = useState("");
   function setError(message: string) {
@@ -294,17 +261,19 @@ export default function Home() {
   }
   async function load() {
     try {
-    const [a, c] = await Promise.all([
+    const [a, c, m] = await Promise.all([
       fetch("/api/endpoints"),
       fetch("/api/settings"),
+      fetch("/api/models"),
     ]);
-    if (!a.ok || !c.ok) {
+    if (!a.ok || !c.ok || !m.ok) {
       setError(
         "This account is not authorized, or the database is unavailable.",
       );
       return;
     }
     setEndpoints(await a.json());
+    setModels(await m.json());
     const config: Settings = await c.json();
     setSettings(config);
     setConfigured(true);
@@ -326,6 +295,7 @@ export default function Home() {
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (!settings.availability[newExecution.executionProvider] || !models.some(m=>m.provider===newExecution.executionProvider && m.model===newExecution.executionModel)) { setError("Select an added execution model."); return; }
     try {
     let confirmRevokeIds: string[] = [];
     while (true) {
@@ -356,6 +326,7 @@ export default function Home() {
     e.preventDefault();
     setError("");
     setSaved("");
+    if (!settings.availability[settings.guardProvider] || !models.some(m=>m.provider===settings.guardProvider && m.model===settings.guardModel)) { setError("Select an added guard model."); return; }
     try {
       const r = await fetch("/api/settings", {
         method: "PUT",
@@ -460,13 +431,12 @@ export default function Home() {
                     { name: 'Gemini', configured: settings.availability.gemini, variable: 'GEMINI_API_KEY', supported: true },
                   ] as const).map(provider => <li key={provider.name}>
                     <strong>{provider.name}</strong>
-                    {provider.configured ? <button type="button" className="provider-test-button" onClick={()=>setTestProvider(provider.name.toLowerCase() as Provider)} aria-label={`Test ${provider.name} model`}>Configured · Test</button> : <span className="provider-help"><button type="button" aria-describedby={`help-${provider.name}`} className="provider-help-button">Not configured <span aria-hidden="true">ⓘ</span></button><span className="provider-tooltip" id={`help-${provider.name}`} role="tooltip">Set {provider.variable}.</span></span>}
+                    {provider.configured ? <a className="provider-test-button" href={`/models?provider=${provider.name.toLowerCase()}`}>{models.some(m=>m.provider===provider.name.toLowerCase())?'Manage models':'Add models'}</a> : <span className="provider-help"><button type="button" aria-describedby={`help-${provider.name}`} className="provider-help-button">Not configured <span aria-hidden="true">ⓘ</span></button><span className="provider-tooltip" id={`help-${provider.name}`} role="tooltip">Set {provider.variable}.</span></span>}
                   </li>)}
                 </ul>
               </div>
             </section>
           )}
-          {testProvider && <ModelTestDialog key={testProvider} provider={testProvider} models={Array.from(new Set([...(settings.guardProvider===testProvider?[settings.guardModel]:[]),...endpoints.filter(e=>e.execution_provider===testProvider).map(e=>e.execution_model || '')].filter(Boolean)))} onClose={()=>setTestProvider(null)}/>}
           {created && <EndpointCreatedDialog baseUrl={created.baseUrl} apiKey={created.apiKey} onClose={()=>setCreated(null)}/>}
           <div className="grid lg:grid-cols-2 gap-6 mb-6">
             <section className="card console-card console-form-panel border h-fit">
@@ -503,6 +473,7 @@ export default function Home() {
                     value={newExecution}
                     onChange={setNewExecution}
                     availability={settings.availability}
+                    models={models}
                   />
                   <button
                     className="btn console-primary"
@@ -531,60 +502,7 @@ export default function Home() {
                   for no further requests
                 </p>
                 <form onSubmit={saveSettings} className="grid gap-4 mt-3">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="font-semibold">
-                      Guard provider
-                      <select
-                        className="select select-bordered w-full mt-1"
-                        value={settings.guardProvider}
-                        onChange={(e) => {
-                          const provider = e.target.value as Provider;
-                          setSettings({
-                            ...settings,
-                            guardProvider: provider,
-                            guardModel:
-                              provider === "openai" ? "gpt-6.1-sol" : provider === "ollama" ? "qwen3:0.6b" : "",
-                          });
-                        }}
-                      >
-                        <option
-                          value="openai"
-                          disabled={
-                            !settings.availability.openai &&
-                            settings.guardProvider !== "openai"
-                          }
-                        >
-                          OpenAI
-                          {!settings.availability.openai
-                            ? " (not configured)"
-                            : ""}
-                        </option>
-                        {settings.guardProvider === "ollama" && <option value="ollama" disabled>Ollama (previously configured)</option>}
-                        <option value="anthropic" disabled={!settings.availability.anthropic && settings.guardProvider !== "anthropic"}>Anthropic{!settings.availability.anthropic ? " (not configured)" : ""}</option>
-                        <option value="gemini" disabled={!settings.availability.gemini && settings.guardProvider !== "gemini"}>Gemini{!settings.availability.gemini ? " (not configured)" : ""}</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="font-semibold">
-                      Guard model identifier
-                      <input
-                        className="input input-bordered w-full mt-1"
-                        value={settings.guardModel}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            guardModel: e.target.value,
-                          })
-                        }
-                        maxLength={200}
-                        required
-                      />
-                      <span className="block text-sm font-normal console-muted mt-1">
-                        Model used by the selected guard provider.
-                      </span>
-                    </label>
-                  </div>
+                  <ModelSelect label="Guard model" models={models} availability={settings.availability} provider={settings.guardProvider} model={settings.guardModel} onChange={entry=>setSettings({...settings,guardProvider:entry.provider as Provider,guardModel:entry.model})}/>
                   <div>
                     <button className="btn console-primary">
                       Save settings
@@ -618,6 +536,7 @@ export default function Home() {
                   <EndpointExecutionEditor
                     endpoint={e}
                     availability={settings.availability}
+                    models={models}
                     onSaved={load}
                   />
                   {!e.revoked && (

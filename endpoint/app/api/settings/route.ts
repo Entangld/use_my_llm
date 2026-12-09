@@ -2,6 +2,7 @@ import { isAdmin } from '../../../lib/auth';
 import { pool } from '../../../lib/db';
 import { getSettings } from '../../../lib/settings';
 import { additionalProviderCredentials, providerAvailability, type Provider } from '../../../lib/providers';
+import { modelExists } from '../../../lib/models';
 
 export async function GET(req: Request) {
   if (!await isAdmin(req.headers)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -23,6 +24,7 @@ export async function PUT(req: Request) {
   if (webSearch && executionProvider !== 'openai') return Response.json({ error: 'Web search requires an OpenAI execution model.' }, { status: 400 });
   const availability = providerAvailability();
   if (!availability[guardProvider as Provider]) return Response.json({ error: 'Configure the selected provider in the server environment before saving.' }, { status: 400 });
+  if (!await modelExists(guardProvider as Provider, guardModel.trim())) return Response.json({ error: 'Add and test this guard model before selecting it.' }, { status: 400 });
   const settings = { terms, guardModel: guardModel.trim(), executionModel: executionModel.trim(), guardProvider: guardProvider as Provider, executionProvider: executionProvider as Provider, structuredOutputs, webSearch };
   const client = await pool.connect();
   try {

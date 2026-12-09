@@ -1,5 +1,6 @@
 import { isAdmin } from '../../../../lib/auth';
 import { pool } from '../../../../lib/db';
+import { modelExists } from '../../../../lib/models';
 export async function DELETE(req:Request,{params}:{params:Promise<{id:string}>}) {if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401}); const {id}=await params;const result=await pool.query('UPDATE uml_endpoints SET revoked=true WHERE id=$1 RETURNING id',[id]);return Response.json({revoked:!!result.rowCount},{status:result.rowCount?200:404})}
 export async function PUT(req:Request,{params}:{params:Promise<{id:string}>}) {
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
@@ -14,6 +15,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) 
  const { validateExecution }=await import('../../../../lib/endpoint-execution');
  const execution=validateExecution(body);
  if(!execution)return Response.json({error:'Choose a configured execution provider, model and compatible capabilities'},{status:400});
+ if(!await modelExists(execution.executionProvider,execution.executionModel))return Response.json({error:'Add and test this execution model before selecting it.'},{status:400});
  const {id}=await params;
  const result=await pool.query('UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,structured_outputs=$4,web_search=$5 WHERE id=$1 RETURNING id',[id,execution.executionProvider,execution.executionModel,execution.structuredOutputs,execution.webSearch]);
  return result.rowCount?Response.json(execution):Response.json({error:'Endpoint not found'},{status:404});

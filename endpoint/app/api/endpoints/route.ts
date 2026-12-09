@@ -2,6 +2,7 @@ import { isAdmin } from '../../../lib/auth';
 import { pool } from '../../../lib/db';
 import { validateExecution } from '../../../lib/endpoint-execution';
 import { digest, key, newId, validDomain, normalizeDomain, domainVariants } from '../../../lib/common';
+import { modelExists } from '../../../lib/models';
 export async function GET(req:Request){if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401}); const {rows}=await pool.query('SELECT id,domain,revoked,created_at,terms,terms_version,execution_provider,execution_model,structured_outputs,web_search FROM uml_endpoints ORDER BY created_at DESC');return Response.json(rows)}
 export async function POST(req:Request){
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
@@ -11,6 +12,7 @@ export async function POST(req:Request){
  if(!validDomain(domain))return Response.json({error:'Enter a hostname such as example.com or localhost'},{status:400});
  if(typeof terms!=='string'||!terms.trim()||terms.length>20000||terms.includes('\0'))return Response.json({error:'Enter usage terms of at most 20,000 characters'},{status:400});
  if(!execution)return Response.json({error:'Choose a configured execution provider, model and compatible capabilities'},{status:400});
+ if(!await modelExists(execution.executionProvider,execution.executionModel))return Response.json({error:'Add and test this execution model before selecting it.'},{status:400});
  const id=newId(domain), apiKey=key(), client=await pool.connect();
  try {
   await client.query('BEGIN');

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS uml_settings (id integer primary key CHECK (id = 1), 
 CREATE TABLE IF NOT EXISTS uml_endpoints (id text primary key, domain text not null, key_hash text not null, revoked boolean not null default false, created_at timestamptz not null default now());
 CREATE TABLE IF NOT EXISTS uml_logs (id text primary key, endpoint_id text not null, domain text not null, request jsonb not null, verdict text not null, reason text not null, created_at timestamptz not null default now());
 CREATE TABLE IF NOT EXISTS uml_terms_versions (version serial primary key, terms text not null, created_at timestamptz not null default now());
+CREATE TABLE IF NOT EXISTS uml_models (provider text NOT NULL, model text NOT NULL, input_price numeric NOT NULL CHECK (input_price >= 0), output_price numeric NOT NULL CHECK (output_price >= 0), created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (provider, model));
 ALTER TABLE uml_settings ADD COLUMN IF NOT EXISTS web_search boolean NOT NULL DEFAULT false;
 ALTER TABLE uml_settings ADD COLUMN IF NOT EXISTS structured_outputs boolean NOT NULL DEFAULT false;
 ALTER TABLE uml_settings ADD COLUMN IF NOT EXISTS guard_provider text NOT NULL DEFAULT 'openai';
