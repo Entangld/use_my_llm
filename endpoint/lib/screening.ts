@@ -14,12 +14,14 @@ export async function updateLog(id:string,verdict:string,reason:string) {
 export async function finishLog(id:string,status:'succeeded'|'failed',reason:string|null=null) {
  await pool.query('UPDATE uml_logs SET request_status=$2, failure_reason=$3 WHERE id=$1',[id,status,reason]);
 }
-export function providerFailure(stage:'Guard'|'Execution', status:number) {
- if(status===401||status===403)return stage+' provider rejected authentication or access';
- if(status===404)return stage+' model or provider endpoint was not found';
- if(status===429)return stage+' provider rate limit or quota was reached';
- if(status>=500)return stage+' provider is unavailable';
- return stage+' provider rejected the request (HTTP '+status+')';
+export function providerFailure(stage:'Guard'|'Execution', status:number, requestId:string|null=null) {
+ const message=status===401||status===403?stage+' provider rejected authentication or access'
+  :status===404?stage+' model or provider endpoint was not found'
+  :status===429?stage+' provider rate limit or quota was reached'
+  :status>=500?stage+' provider is unavailable'
+  :stage+' provider rejected the request';
+ const reference=requestId && /^[a-zA-Z0-9_-]{1,200}$/.test(requestId)?'; request ID '+requestId:'';
+ return message+' (HTTP '+status+reference+')';
 }
 export class ProviderFailure extends Error {}
 export async function screen(body:unknown, settings:Settings) {

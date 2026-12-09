@@ -2,7 +2,14 @@ import type { Provider } from './providers';
 
 type NativeProvider = Extract<Provider, 'anthropic' | 'gemini'>;
 type Options = { provider: NativeProvider; model: string; system?: string; input: string; schema?: unknown; json?: boolean; webSearch?: boolean; timeout: number };
-export class NativeProviderError extends Error { constructor(public status: number) { super('Provider request failed'); } }
+export class NativeProviderError extends Error { constructor(public status: number, public providerStatus?: string, public requestId?: string, public providerMessage?: string) { super('Provider request failed'); } }
+// Return only recognized diagnostic categories to callers. Provider messages may
+// contain private model details, credentials, or user data.
+export function publicProviderDiagnostic(message?:string) {
+ if(!message)return null;
+ if(/schema produces a constraint that has too much branching/i.test(message))return {code:'schema_too_complex',message:'The structured output schema is too complex. Reduce large enums, optional properties, or alternative types and retry.'};
+ return null;
+}
 export async function nativeGenerate(options: Options) {
  const {provider,model,system,input,schema,json,webSearch,timeout}=options;
  const anthropic=provider==='anthropic';
@@ -10,7 +17,22 @@ export async function nativeGenerate(options: Options) {
  const headers:Record<string,string>=anthropic?{'Content-Type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY || '','anthropic-version':'2023-06-01'}:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY || ''};
  const body=anthropic?{model,max_tokens:4096,...(system?{system}:{}),messages:[{role:'user',content:input}],...(schema?{output_config:{format:{type:'json_schema',schema}}}:{}),...(webSearch?{tools:[{type:'web_search_20250305',name:'web_search'}]}:{})}:{contents:[{role:'user',parts:[{text:input}]}],...(system?{systemInstruction:{parts:[{text:system}]}}:{}),...((schema||json)?{generationConfig:{responseMimeType:'application/json',...(schema?{responseJsonSchema:schema}:{})}}:{}),...(webSearch?{tools:[{google_search:{}}]}:{})};
  const response=await fetch(target,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(timeout),redirect:'error'});
- if(!response.ok)throw new NativeProviderError(response.status);
+ if(!response.ok){
+  let providerStatus:string|undefined;
+  let providerMessage:string|undefined;
+  try {
+   const payload=await response.json();
+   const status=payload?.error?.status ?? payload?.error?.type;
+   if(typeof status==='string' && /^[A-Za-z_]{1,64}$/.test(status))providerStatus=status;
+   if(typeof payload?.error?.message==='string'){
+    providerMessage=payload.error.message.slice(0,2000).replace(/https?:\/\/[^\s"']+/gi,'[URL redacted]').replace(/Bearer\s+[^\s"']+/gi,'Bearer [redacted]').replace(/(?:sk-|AIza)[A-Za-z0-9_-]+/g,'[redacted]');
+    for(const key of ['OPENAI_API_KEY','GEMINI_API_KEY','ANTHROPIC_API_KEY']){const secret=process.env[key];if(secret && providerMessage)providerMessage=providerMessage.replaceAll(secret,'[redacted]');}
+   }
+  } catch { /* Provider returned a non-JSON error response. */ }
+  const id=response.headers.get('x-request-id') ?? response.headers.get('request-id');
+  const requestId=id && /^[A-Za-z0-9_-]{1,200}$/.test(id)?id:undefined;
+  throw new NativeProviderError(response.status,providerStatus,requestId,providerMessage);
+ }
  const result=await response.json();
  if(anthropic){
   if(!Array.isArray(result.content)||!['end_turn','stop_sequence'].includes(result.stop_reason))throw new Error('Incomplete or refused provider response');

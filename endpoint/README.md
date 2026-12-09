@@ -90,3 +90,13 @@ The public capability and response model field is `private`. The configured Olla
 Copyright © 2026 Entangld Technologies Private Limited.
 
 Licensed under the [Apache License 2.0](../LICENSE).
+
+## Request timeouts
+
+Text and image generation routes set Vercel `maxDuration` to 300 seconds. Execution-provider requests also have a 300-second timeout; guard screening retains its 30-second timeout. The deployed route limit includes screening, database work, and execution, so the full provider timeout may not be available after screening. Redeploy the endpoint to apply these settings. Hosting-plan duration limits still apply.
+
+Endpoint capabilities (structured outputs, web search, and image generation) are fixed at creation. To change capabilities, create a new endpoint. Existing endpoints allow compatible text and image model changes; endpoints with missing legacy capability settings need to be recreated.
+
+### Gateway errors for applications
+
+Gateway failures use an OpenAI-style JSON `error` object. Execution failures include `message`, `type`, `code`, and `request_id` (the gateway activity log ID). A schema that exceeds a provider's complexity limit returns `code: schema_too_complex` and guidance to reduce enums, optional fields, or alternatives. Other execution errors report a safe category and, when available, an upstream HTTP status or request ID. The gateway intentionally does not return raw provider messages, credentials, or private model identifiers. Image and request-validation failures return their existing error messages. Clients should inspect the response body on non-2xx responses.

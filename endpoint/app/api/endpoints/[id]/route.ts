@@ -12,12 +12,20 @@ export async function PUT(req:Request,{params}:{params:Promise<{id:string}>}) {
 export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) {
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
  let body;try{body=await req.json()}catch{return Response.json({error:'Expected a JSON object'},{status:400})}
+ const {id}=await params;
+ const existing=await pool.query('SELECT structured_outputs,web_search,image_provider,image_model FROM uml_endpoints WHERE id=$1',[id]);
+ if(!existing.rowCount)return Response.json({error:'Endpoint not found'},{status:404});
+ const current=existing.rows[0];
+ if(typeof current.structured_outputs!=='boolean'||typeof current.web_search!=='boolean')return Response.json({error:'This legacy endpoint has no fixed capabilities. Create a new endpoint.'},{status:409});
+ const imageEnabled=!!(current.image_provider&&current.image_model);
+ if(body?.structuredOutputs!==current.structured_outputs||body?.webSearch!==current.web_search||Boolean(body?.imageProvider)!==imageEnabled||(!imageEnabled&&body?.imageModel!=null))return Response.json({error:'Endpoint capabilities cannot be changed. Create a new endpoint to use different capabilities.'},{status:400});
  const { validateExecution }=await import('../../../../lib/endpoint-execution');
  const execution=validateExecution(body);
- if(!execution)return Response.json({error:'Choose a configured execution provider, model and compatible capabilities'},{status:400});
+ if(!execution)return Response.json({error:'Choose configured models compatible with the endpoint capabilities.'},{status:400});
  if(!await modelExists(execution.executionProvider,execution.executionModel))return Response.json({error:'Add and test this execution model before selecting it.'},{status:400});
  if(execution.imageProvider&&execution.imageModel&&!await modelExists(execution.imageProvider,execution.imageModel,'image'))return Response.json({error:'Add and test this image model before selecting it.'},{status:400});
- const {id}=await params;
- const result=await pool.query('UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,structured_outputs=$4,web_search=$5,image_provider=$6,image_model=$7 WHERE id=$1 RETURNING id',[id,execution.executionProvider,execution.executionModel,execution.structuredOutputs,execution.webSearch,execution.imageProvider,execution.imageModel]);
- return result.rowCount?Response.json(execution):Response.json({error:'Endpoint not found'},{status:404});
+ const result=await pool.query(`UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,image_provider=$4,image_model=$5
+  WHERE id=$1 AND structured_outputs IS NOT DISTINCT FROM $6 AND web_search IS NOT DISTINCT FROM $7
+  AND (image_provider IS NOT NULL AND image_model IS NOT NULL)=$8 RETURNING id`,[id,execution.executionProvider,execution.executionModel,execution.imageProvider,execution.imageModel,current.structured_outputs,current.web_search,imageEnabled]);
+ return result.rowCount?Response.json(execution):Response.json({error:'Endpoint capabilities changed; refresh and try again.'},{status:409});
 }

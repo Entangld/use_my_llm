@@ -4,9 +4,9 @@ import { pool } from '../../../../../lib/db';
 import { getSettings } from '../../../../../lib/settings';
 import { createLog, updateLog, finishLog, screen, providerFailure, ProviderFailure } from '../../../../../lib/screening';
 import { available, ollamaChatUrl } from '../../../../../lib/providers';
-import { nativeGenerate, NativeProviderError } from '../../../../../lib/native-providers';
+import { nativeGenerate, NativeProviderError, publicProviderDiagnostic } from '../../../../../lib/native-providers';
 type Context={params:Promise<{id:string}>};
-export const maxDuration=60;
+export const maxDuration=300;
 const fail=(message:string,status:number,headers:HeadersInit={})=>Response.json({error:{message,type:status===401?'authentication_error':'invalid_request_error'}},{status,headers});
 async function allowedCors(req:Request,id:string) {
  const origin=req.headers.get('origin');
@@ -29,7 +29,7 @@ export async function POST(req:Request,{params}:Context){
  if (!endpoint.execution_provider || !endpoint.execution_model || endpoint.structured_outputs === null || endpoint.web_search === null) return fail('Endpoint execution settings are not configured',503,headers);
  const settings={...shared, terms:endpoint.terms ?? '', termsVersion:endpoint.terms_version, executionProvider:endpoint.execution_provider, executionModel:endpoint.execution_model, structuredOutputs:endpoint.structured_outputs, webSearch:endpoint.web_search};
  const logId=await createLog(endpoint,body,settings);
- if(!settings.terms.trim() || !settings.termsVersion){const reason='Usage terms are not configured; request blocked';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail(reason,503,headers)}
+ if(!settings.terms.trim() || !settings.termsVersion){const reason='Usage terms are not configured; request blocked';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail('Endpoint is not ready; contact the endpoint owner',503,headers)}
  let verdict:{verdict:string,reason:string};
  try {if(available(settings.guardProvider)) await pool.query('UPDATE uml_logs SET guard_model=$2, guard_provider=$3 WHERE id=$1',[logId,settings.guardModel,settings.guardProvider]);verdict=await screen(body,settings)}catch(error){const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Guard',error.status):!available(settings.guardProvider)?'Guard provider is not configured':error instanceof Error&&error.name==='TimeoutError'?'Guard provider timed out':'Guard provider unavailable or returned an invalid verdict';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail('Screening unavailable; request blocked',503,headers)}
  if(verdict.verdict==='violation'){
@@ -39,7 +39,7 @@ export async function POST(req:Request,{params}:Context){
  await updateLog(logId,verdict.verdict,verdict.reason);
  const currentEndpoint=await authorize(id,req);
  if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before execution');return fail('Key revoked',403,headers)}
- if(currentEndpoint.terms_version!==endpoint.terms_version){await finishLog(logId,'failed','Usage terms changed during screening');return fail('Usage terms changed; retry the request',409,headers)}
+ if(currentEndpoint.terms_version!==endpoint.terms_version){await finishLog(logId,'failed','Usage terms changed during screening');return fail('Endpoint settings changed; retry the request',409,headers)}
  if(currentEndpoint.execution_provider!==endpoint.execution_provider || currentEndpoint.execution_model!==endpoint.execution_model || currentEndpoint.structured_outputs!==endpoint.structured_outputs || currentEndpoint.web_search!==endpoint.web_search){await finishLog(logId,'failed','Execution settings changed during screening');return fail('Execution settings changed; retry the request',409,headers)}
  const allowed=['model','input','instructions','text','stream','store','tools','tool_choice'];
  if(Object.keys(body).some(k=>!allowed.includes(k)) || body.stream===true || (body.store!==undefined && body.store!==false)){const reason='Unsupported Responses API feature';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
@@ -66,10 +66,10 @@ export async function POST(req:Request,{params}:Context){
  try {
   const model=settings.executionModel;
   if(settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') {
-   if(settings.executionProvider==='anthropic' && format==='json'){await finishLog(logId,'failed','JSON object mode is not supported for Anthropic');return fail('Use a JSON schema with this provider',400,headers)}
+   if(settings.executionProvider==='anthropic' && format==='json'){await finishLog(logId,'failed','JSON object mode is not supported for Anthropic');return fail('Use a JSON schema for structured output',400,headers)}
    await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
    const useSearch=!!tools && choice!=='none';
-   const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:body.input as string,schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:useSearch,timeout:50000});
+   const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:body.input as string,schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:useSearch,timeout:300000});
    await finishLog(logId,'succeeded');
    return Response.json({id:'resp_'+randomUUID().replaceAll('-',''),object:'response',created_at:Math.floor(Date.now()/1000),status:'completed',error:null,incomplete_details:null,instructions:body.instructions||null,model:'private',output:[...(result.searchUsed?[{id:'ws_'+randomUUID().replaceAll('-',''),type:'web_search_call',status:'completed'}]:[]),{id:'msg_'+randomUUID().replaceAll('-',''),type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:result.text,annotations:result.annotations}]}],parallel_tool_calls:false,tools:tools||[],tool_choice:choice||'auto',usage:result.usage},{headers});
   }
@@ -79,8 +79,8 @@ export async function POST(req:Request,{params}:Context){
    ? {model,input:body.input,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false}
    : {model,stream:false,...(format?{format}:{}),messages:[...(body.instructions?[{role:'system',content:body.instructions}]:[]),{role:'user',content:body.input}]};
   await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
-  const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(upstream),redirect:'error',signal:AbortSignal.timeout(50000)});
-  if(!r.ok)throw new ProviderFailure(providerFailure('Execution',r.status));
+  const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(upstream),redirect:'error',signal:AbortSignal.timeout(300000)});
+  if(!r.ok)throw new ProviderFailure(providerFailure('Execution',r.status,r.headers.get('x-request-id')));
   const result=await r.json();
   const now=Math.floor(Date.now()/1000);
   if(openai) {
@@ -92,10 +92,11 @@ export async function POST(req:Request,{params}:Context){
      content:(item.content||[]).filter(part=>part.type==='output_text'||part.type==='refusal').map(part=>part.type==='refusal'?{type:'refusal',refusal:part.refusal}:{type:'output_text',text:part.text,annotations:part.annotations||[]})}];
    });
    await finishLog(logId,result.status==='completed'?'succeeded':'failed',result.status==='completed'?null:'Execution provider did not complete the response');
-   return Response.json({id:result.id,object:'response',created_at:result.created_at,status:result.status,error:result.error?{code:'provider_error',message:'Execution provider reported an error'}:null,incomplete_details:result.incomplete_details??null,instructions:body.instructions||null,model:'private',output,parallel_tool_calls:false,tools:tools||[],tool_choice:choice||'auto',usage:result.usage??null},{headers});
+   return Response.json({id:result.id,object:'response',created_at:result.created_at,status:result.status,error:result.error?{code:'provider_error',message:'Execution provider reported an error'}:null,incomplete_details:result.incomplete_details?.reason && ['max_output_tokens','content_filter'].includes(result.incomplete_details.reason)?{reason:result.incomplete_details.reason}:null,instructions:body.instructions||null,model:'private',output,parallel_tool_calls:false,tools:tools||[],tool_choice:choice||'auto',usage:result.usage??null},{headers});
   }
   if(typeof result.message?.content!=='string')throw Error('Invalid response');
   await finishLog(logId,'succeeded');
   return Response.json({id:'resp_'+randomUUID().replaceAll('-',''),object:'response',created_at:now,status:'completed',error:null,incomplete_details:null,instructions:body.instructions||null,model:'private',output:[{id:'msg_'+randomUUID().replaceAll('-',''),type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:result.message.content,annotations:[]}]}],parallel_tool_calls:false,tools:[],tool_choice:'auto',usage:{input_tokens:result.prompt_eval_count||0,output_tokens:result.eval_count||0,total_tokens:(result.prompt_eval_count||0)+(result.eval_count||0)}},{headers});
- }catch(error){const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Execution',error.status):error instanceof Error&&error.name==='TimeoutError'?'Execution provider timed out':'Unable to reach the execution provider or process its response';await finishLog(logId,'failed',reason);return fail('Unable to reach the configured execution provider or process its response',502,headers)}
+ }catch(error){const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Execution',error.status,error.requestId)+(error.providerStatus?' ['+error.providerStatus+']':''):error instanceof Error&&error.name==='TimeoutError'?'Execution provider timed out':'Unable to reach the execution provider or process its response';const diagnostic=error instanceof NativeProviderError?publicProviderDiagnostic(error.providerMessage):null;console.error('Text execution failed',{logId,provider:settings.executionProvider,model:settings.executionModel,reason,providerMessage:error instanceof NativeProviderError?error.providerMessage:undefined});await finishLog(logId,'failed',reason);return Response.json({error:{message:diagnostic?diagnostic.message:reason,type:'api_error',code:diagnostic?.code??(error instanceof Error&&error.name==='TimeoutError'?'provider_timeout':'provider_error'),request_id:logId}},{status:502,headers})}
+
 }

@@ -48,7 +48,9 @@ function ExecutionFields({
   onChange,
   availability,
   models,
+  locked = false,
 }: {
+  locked?: boolean;
   value: Execution;
   onChange: (value: Execution) => void;
   availability: Record<Provider, boolean>;
@@ -59,12 +61,14 @@ function ExecutionFields({
       <legend className="font-semibold px-1">
         Execution model and capabilities
       </legend>
-      <ModelSelect label="Execution model" models={models} availability={availability} provider={value.executionProvider} model={value.executionModel} onChange={entry=>onChange({...value,executionProvider:entry.provider as Provider,executionModel:entry.model,structuredOutputs:false,webSearch:false})}/>
+      {locked && <p className="text-sm console-muted">Capabilities are fixed when the endpoint is created. Choose models compatible with the enabled capabilities.</p>}
+      <ModelSelect label="Execution model" models={models} availability={availability} provider={value.executionProvider} model={value.executionModel} onChange={entry=>onChange({...value,executionProvider:entry.provider as Provider,executionModel:entry.model,structuredOutputs:locked ? value.structuredOutputs : false,webSearch:locked ? value.webSearch : false})}/>
       <label className="flex gap-3 items-start">
         <input
           type="checkbox"
           className="console-checkbox mt-1"
           checked={value.structuredOutputs}
+          disabled={locked}
           onChange={(e) =>
             onChange({ ...value, structuredOutputs: e.target.checked })
           }
@@ -81,7 +85,7 @@ function ExecutionFields({
           type="checkbox"
           className="console-checkbox mt-1"
           checked={value.webSearch}
-          disabled={value.executionProvider === "ollama"}
+          disabled={locked || value.executionProvider === "ollama"}
           onChange={(e) => onChange({ ...value, webSearch: e.target.checked })}
         />
         <span>
@@ -91,7 +95,7 @@ function ExecutionFields({
           </span>
         </span>
       </label>
-      <label className="flex gap-3 items-start"><input type="checkbox" className="console-checkbox mt-1" checked={value.imageProvider!==null} onChange={e=>onChange({...value,imageProvider:e.target.checked?'':null,imageModel:e.target.checked?'':null})}/><span>Enable image generation</span></label>
+      <label className="flex gap-3 items-start"><input type="checkbox" className="console-checkbox mt-1" disabled={locked} checked={value.imageProvider!==null} onChange={e=>onChange({...value,imageProvider:e.target.checked?'':null,imageModel:e.target.checked?'':null})}/><span>Enable image generation</span></label>
       {value.imageProvider!==null&&<ModelSelect kind="image" label="Image model" models={models} availability={availability} provider={value.imageProvider} model={value.imageModel||''} onChange={entry=>onChange({...value,imageProvider:entry.provider as 'openai'|'gemini',imageModel:entry.model})}/>}
     </fieldset>
   );
@@ -166,6 +170,7 @@ function EndpointExecutionEditor({
       </summary>
       <form onSubmit={save} className="grid gap-3 mt-3">
         <ExecutionFields
+          locked
           value={value}
           onChange={setValue}
           availability={availability}
