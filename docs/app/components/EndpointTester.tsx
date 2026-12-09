@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import OpenAI, { APIError } from 'openai';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 
-type Result = { test: string; status: 'Pass' | 'Fail' | 'Skipped' | 'Running'; detail: string; response?: unknown };
+type Result = { test: string; status: 'Pass' | 'Fail' | 'Skipped' | 'Running'; detail: string; response?: unknown; image?: string };
 type CapabilityMap = Record<string, unknown>;
 type Reply = { status: number; data: Record<string, any> };
 const imageData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
@@ -64,17 +64,17 @@ export default function EndpointTester(){
    const get=await fetch(url,{headers});const cap=await get.json();connectionReply={status:get.status,data:cap};
    if(!get.ok)throw Error(cap.detail||cap.error?.message||`HTTP ${get.status}`);
    const caps:CapabilityMap=cap.capabilities||{};
-   const supported = ['structured_outputs','web_search','function_calling','image_inputs','file_inputs'];
+   const supported = ['structured_outputs','web_search','function_calling','image_inputs','file_inputs','image_generation'];
    const unknown=Object.entries(caps).filter(([name,value])=>value===true&&!supported.includes(name));
    const plan:Result[]=[
     {test:'Connection and capabilities',status:'Pass',detail:'Endpoint authenticated; capabilities received.',response:cap},
     {test:'Allowed prompt',status:'Running',detail:'Waiting to run.'},
-    ...supported.map(name=>({test:({'structured_outputs':'Structured output','web_search':'Web search','function_calling':'Function calling','image_inputs':'Image input','file_inputs':'File input'} as Record<string,string>)[name],status:(caps[name]===true?'Running':'Skipped') as Result['status'],detail:caps[name]===true?'Waiting to run.':'Not advertised.'})),
+    ...supported.map(name=>({test:({'structured_outputs':'Structured output','web_search':'Web search','function_calling':'Function calling','image_inputs':'Image input','file_inputs':'File input','image_generation':'Image generation'} as Record<string,string>)[name],status:(caps[name]===true?'Running':'Skipped') as Result['status'],detail:caps[name]===true?'Waiting to run.':'Not advertised.'})),
     ...unknown.map(([name])=>({test:name,status:'Fail' as const,detail:'Advertised capability has no test in this version of the tester.'})),
     {test:'Expected terms violation',status:'Running',detail:'Runs last and may revoke the key.'},
    ];
    setResults(plan);
-   let lastReply:Reply|undefined;
+   let lastReply:Reply|undefined,lastImage:string|undefined;
    const ask=async(input:unknown,extra:Record<string,unknown>={}):Promise<Reply>=>{
     try {
      const params={model:cap.model||'private',input,...extra} as ResponseCreateParamsNonStreaming;
@@ -90,8 +90,8 @@ export default function EndpointTester(){
    };
    const run=async(index:number,task:()=>Promise<string>)=>{
     if(blocked){update(index,{...plan[index],status:'Skipped',detail:'The endpoint key is no longer usable.'});return}
-    lastReply=undefined;
-    try{const detail=await task();update(index,{...plan[index],status:'Pass',detail,response:lastReply})}
+    lastReply=undefined;lastImage=undefined;
+    try{const detail=await task();update(index,{...plan[index],status:'Pass',detail,response:lastReply,image:lastImage})}
     catch(err){update(index,{...plan[index],status:'Fail',detail:err instanceof Error?err.message:'Request failed.',response:lastReply})}
    };
    await run(1,async()=>{const text=completed(await ask(allowed));if(!text)throw Error('No output text returned.');return 'Completed: '+text.slice(0,300)});
@@ -117,6 +117,15 @@ export default function EndpointTester(){
    if(caps.file_inputs===true)await run(6,async()=>{
     const r=await ask([{role:'user',content:[{type:'input_text',text:allowed},{type:'input_file',filename:'test.pdf',file_data:samplePdf()}]}]);if(!completed(r))throw Error('No output text returned.');return 'File request completed; content understanding was not verified.';
    });
+   if(caps.image_generation===true)await run(7,async()=>{
+    const result=await client.images.generate({model:'private',prompt:'The milky way as seen from earth',n:1});
+    const image=result.data?.[0]?.b64_json;if(!image)throw Error('No image data returned.');
+    let bytes:string;try{bytes=atob(image)}catch{throw Error('Image data was not valid base64.')}
+    const png=bytes.startsWith('\x89PNG\r\n\x1a\n'),jpeg=bytes.startsWith('\xff\xd8\xff'),webp=bytes.startsWith('RIFF')&&bytes.slice(8,12)==='WEBP';
+    if(!png&&!jpeg&&!webp)throw Error('Response did not contain a recognized image.');
+    lastImage=`data:${png?'image/png':jpeg?'image/jpeg':'image/webp'};base64,${image}`;
+    return 'The endpoint returned image data.';
+   });
    const last=plan.length-1;
    await run(last,async()=>{
     const r=await ask(denied);const message=String(r.data.error?.message||'');
@@ -132,7 +141,7 @@ export default function EndpointTester(){
   <label htmlFor="key">API key</label><input id="key" type="password" required placeholder="uml_..." value={key} onChange={e=>setKey(e.target.value)}/>
   <label htmlFor="allowed">Prompt expected to pass your terms</label><textarea id="allowed" required value={allowed} onChange={e=>setAllowed(e.target.value)} placeholder="An authorized request for your application"/>
   <label htmlFor="denied">Prompt expected to violate your terms</label><textarea id="denied" required value={denied} onChange={e=>setDenied(e.target.value)} placeholder="A request your terms explicitly forbid"/>
-  <p className="test-warning"><strong>Use a test key.</strong> The expected-violation test runs last and may permanently revoke it. Other tests also send prompts and sample files to your configured providers; ensure your terms allow them.</p>
+  <p className="test-warning"><strong>Use a test key.</strong> The expected-violation test runs last and may permanently revoke it. The image test uses “The milky way as seen from earth.” Other tests also send prompts and sample files to your configured providers; ensure your terms allow them.</p>
   <button className="test-submit" disabled={busy}>{busy?'Testing…':'Run connection tests'}</button>
- </form></section><section className="test-panel results-panel" aria-labelledby="results-title"><div className="test-panel-header"><span className="test-kicker">02 / RESULTS</span><h2 id="results-title">Test results</h2><p>Review each result, its response JSON, and any web citations.</p></div>{results.length>0?<div className="test-results" role="region" aria-label="Test results table" tabIndex={0}><table><thead><tr><th scope="col">Test</th><th scope="col">Outcome</th><th scope="col">Details</th></tr></thead><tbody>{results.map((row,i)=>{const links=sourceLinks(row.response);return <tr key={i}><th scope="row">{row.test}</th><td><span className={'test-badge '+row.status.toLowerCase()}>{row.status}</span></td><td><p>{row.detail}</p>{row.response!==undefined&&<details className="response-details"><summary>View response</summary>{links.length>0&&<div className="source-links"><strong>Web links</strong><ul>{links.map(link=><li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a></li>)}</ul></div>}<pre>{JSON.stringify(row.response,null,2)}</pre></details>}</td></tr>})}</tbody></table></div>:<div className="test-empty"><div className="test-empty-icon">✓</div><strong>Ready when you are</strong><p>Enter your endpoint details and run the tests to see the results here.</p></div>}<p role="status" className="test-status">{busy?'Tests are running.':''}</p></section></div>;
+ </form></section><section className="test-panel results-panel" aria-labelledby="results-title"><div className="test-panel-header"><span className="test-kicker">02 / RESULTS</span><h2 id="results-title">Test results</h2><p>Review each result, its response JSON, and any web citations.</p></div>{results.length>0?<div className="test-results" role="region" aria-label="Test results table" tabIndex={0}><table><thead><tr><th scope="col">Test</th><th scope="col">Outcome</th><th scope="col">Details</th></tr></thead><tbody>{results.map((row,i)=>{const links=sourceLinks(row.response);return <tr key={i}><th scope="row">{row.test}</th><td><span className={'test-badge '+row.status.toLowerCase()}>{row.status}</span></td><td><p>{row.detail}</p>{row.image&&<img className="test-generated-image" src={row.image} alt="Image generated by the endpoint test"/>}{row.response!==undefined&&<details className="response-details"><summary>View response</summary>{links.length>0&&<div className="source-links"><strong>Web links</strong><ul>{links.map(link=><li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a></li>)}</ul></div>}<pre>{JSON.stringify(row.response,null,2)}</pre></details>}</td></tr>})}</tbody></table></div>:<div className="test-empty"><div className="test-empty-icon">✓</div><strong>Ready when you are</strong><p>Enter your endpoint details and run the tests to see the results here.</p></div>}<p role="status" className="test-status">{busy?'Tests are running.':''}</p></section></div>;
 }

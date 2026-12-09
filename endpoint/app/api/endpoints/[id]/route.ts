@@ -16,7 +16,8 @@ export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) 
  const execution=validateExecution(body);
  if(!execution)return Response.json({error:'Choose a configured execution provider, model and compatible capabilities'},{status:400});
  if(!await modelExists(execution.executionProvider,execution.executionModel))return Response.json({error:'Add and test this execution model before selecting it.'},{status:400});
+ if(execution.imageProvider&&execution.imageModel&&!await modelExists(execution.imageProvider,execution.imageModel,'image'))return Response.json({error:'Add and test this image model before selecting it.'},{status:400});
  const {id}=await params;
- const result=await pool.query('UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,structured_outputs=$4,web_search=$5 WHERE id=$1 RETURNING id',[id,execution.executionProvider,execution.executionModel,execution.structuredOutputs,execution.webSearch]);
+ const result=await pool.query('UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,structured_outputs=$4,web_search=$5,image_provider=$6,image_model=$7 WHERE id=$1 RETURNING id',[id,execution.executionProvider,execution.executionModel,execution.structuredOutputs,execution.webSearch,execution.imageProvider,execution.imageModel]);
  return result.rowCount?Response.json(execution):Response.json({error:'Endpoint not found'},{status:404});
 }

@@ -6,10 +6,10 @@ import type { CatalogModel } from './ModelCatalog';
 import PriceBadge from './PriceBadge';
 
 const names:Record<string,string>={openai:'OpenAI',anthropic:'Anthropic',gemini:'Gemini',ollama:'Ollama'};
-export default function ModelSelect({label,models,availability,provider,model,onChange}:{label:string;models:CatalogModel[];availability:Record<string,boolean>;provider:string;model:string;onChange:(entry:CatalogModel)=>void}) {
+export default function ModelSelect({label,models,availability,provider,model,onChange,kind='text'}:{label:string;models:CatalogModel[];availability:Record<string,boolean>;provider:string;model:string;onChange:(entry:CatalogModel)=>void;kind?:'text'|'image'}) {
  const [open,setOpen]=useState(false),[active,setActive]=useState(0);
  const root=useRef<HTMLDivElement>(null),button=useRef<HTMLButtonElement>(null);
- const id=useId(), options=models.filter(m=>availability[m.provider]).sort(compareModelPrices);
+ const id=useId(), options=models.filter(m=>availability[m.provider]&&m.kind===kind).sort(compareModelPrices);
  const selected=options.find(m=>m.provider===provider&&m.model===model);
  const selectedIndex=options.findIndex(m=>m.provider===provider&&m.model===model);
  useEffect(()=>{if(!open)return;function close(event:PointerEvent){if(!root.current?.contains(event.target as Node))setOpen(false)}document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close)},[open]);

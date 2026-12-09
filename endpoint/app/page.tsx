@@ -2,10 +2,12 @@
 import { useEffect, useState } from "react";
 import { createAuthClient } from "better-auth/react";
 import { FiShield, FiKey } from "react-icons/fi";
+import { IoMdClose } from "react-icons/io";
 import ConsoleHeader from "./components/ConsoleHeader";
 import type { CatalogModel } from "./components/ModelCatalog";
 import ModelSelect from "./components/ModelSelect";
 import EndpointCreatedDialog from "./components/EndpointCreatedDialog";
+import EndpointFavicon from "./components/EndpointFavicon";
 const client = createAuthClient();
 type Endpoint = {
   id: string;
@@ -17,6 +19,8 @@ type Endpoint = {
   execution_model: string | null;
   structured_outputs: boolean | null;
   web_search: boolean | null;
+  image_provider: 'openai'|'gemini'|null;
+  image_model: string|null;
 };
 type Provider = "openai" | "ollama" | "anthropic" | "gemini";
 type Settings = {
@@ -36,6 +40,8 @@ type Execution = {
   executionModel: string;
   structuredOutputs: boolean;
   webSearch: boolean;
+  imageProvider: 'openai'|'gemini'|''|null;
+  imageModel: string|null;
 };
 function ExecutionFields({
   value,
@@ -53,7 +59,7 @@ function ExecutionFields({
       <legend className="font-semibold px-1">
         Execution model and capabilities
       </legend>
-      <ModelSelect label="Execution model" models={models} availability={availability} provider={value.executionProvider} model={value.executionModel} onChange={entry=>onChange({executionProvider:entry.provider as Provider,executionModel:entry.model,structuredOutputs:false,webSearch:false})}/>
+      <ModelSelect label="Execution model" models={models} availability={availability} provider={value.executionProvider} model={value.executionModel} onChange={entry=>onChange({...value,executionProvider:entry.provider as Provider,executionModel:entry.model,structuredOutputs:false,webSearch:false})}/>
       <label className="flex gap-3 items-start">
         <input
           type="checkbox"
@@ -85,6 +91,8 @@ function ExecutionFields({
           </span>
         </span>
       </label>
+      <label className="flex gap-3 items-start"><input type="checkbox" className="console-checkbox mt-1" checked={value.imageProvider!==null} onChange={e=>onChange({...value,imageProvider:e.target.checked?'':null,imageModel:e.target.checked?'':null})}/><span>Enable image generation</span></label>
+      {value.imageProvider!==null&&<ModelSelect kind="image" label="Image model" models={models} availability={availability} provider={value.imageProvider} model={value.imageModel||''} onChange={entry=>onChange({...value,imageProvider:entry.provider as 'openai'|'gemini',imageModel:entry.model})}/>}
     </fieldset>
   );
 }
@@ -104,6 +112,8 @@ function EndpointExecutionEditor({
     executionModel: endpoint.execution_model ?? "",
     structuredOutputs: endpoint.structured_outputs ?? false,
     webSearch: endpoint.web_search ?? false,
+    imageProvider: endpoint.image_provider ?? null,
+    imageModel: endpoint.image_model ?? null,
   });
   const [message, setMessage] = useState("");
   useEffect(
@@ -113,18 +123,22 @@ function EndpointExecutionEditor({
         executionModel: endpoint.execution_model ?? "",
         structuredOutputs: endpoint.structured_outputs ?? false,
         webSearch: endpoint.web_search ?? false,
+        imageProvider: endpoint.image_provider ?? null,
+        imageModel: endpoint.image_model ?? null,
       }),
     [
       endpoint.execution_provider,
       endpoint.execution_model,
       endpoint.structured_outputs,
       endpoint.web_search,
+      endpoint.image_provider,
+      endpoint.image_model,
     ],
   );
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setMessage("");
-    if (!availability[value.executionProvider] || !models.some(m=>m.provider===value.executionProvider && m.model===value.executionModel)) { window.alert("Select an added execution model."); return; }
+    if (!availability[value.executionProvider] || !models.some(m=>m.kind==='text'&&m.provider===value.executionProvider && m.model===value.executionModel)) { window.alert("Select an added execution model."); return; }
     try {
       const r = await fetch(
         "/api/endpoints/" + encodeURIComponent(endpoint.id),
@@ -236,6 +250,8 @@ export default function Home() {
       executionModel: "gpt-6.1-sol",
       structuredOutputs: false,
       webSearch: false,
+      imageProvider: null,
+      imageModel: null,
     }),
     [error, setErrorState] = useState(""),
     [created, setCreated] = useState<{baseUrl:string;apiKey:string}|null>(null),
@@ -295,7 +311,7 @@ export default function Home() {
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!settings.availability[newExecution.executionProvider] || !models.some(m=>m.provider===newExecution.executionProvider && m.model===newExecution.executionModel)) { setError("Select an added execution model."); return; }
+    if (!settings.availability[newExecution.executionProvider] || !models.some(m=>m.kind==='text'&&m.provider===newExecution.executionProvider && m.model===newExecution.executionModel)) { setError("Select an added execution model."); return; }
     try {
     let confirmRevokeIds: string[] = [];
     while (true) {
@@ -326,7 +342,7 @@ export default function Home() {
     e.preventDefault();
     setError("");
     setSaved("");
-    if (!settings.availability[settings.guardProvider] || !models.some(m=>m.provider===settings.guardProvider && m.model===settings.guardModel)) { setError("Select an added guard model."); return; }
+    if (!settings.availability[settings.guardProvider] || !models.some(m=>m.kind==='text'&&m.provider===settings.guardProvider && m.model===settings.guardModel)) { setError("Select an added guard model."); return; }
     try {
       const r = await fetch("/api/settings", {
         method: "PUT",
@@ -345,8 +361,8 @@ export default function Home() {
       setError("Could not save settings");
     }
   }
-  async function revoke(id: string) {
-    if (!confirm("Revoke this endpoint key?")) return;
+  async function revoke(id: string, domain: string) {
+    if (!confirm(`Revoke the endpoint key for ${domain}? Applications using this key will lose access.`)) return;
     try {
     const r = await fetch("/api/endpoints/" + encodeURIComponent(id), {
       method: "DELETE",
@@ -431,7 +447,7 @@ export default function Home() {
                     { name: 'Gemini', configured: settings.availability.gemini, variable: 'GEMINI_API_KEY', supported: true },
                   ] as const).map(provider => <li key={provider.name}>
                     <strong>{provider.name}</strong>
-                    {provider.configured ? <a className="provider-test-button" href={`/models?provider=${provider.name.toLowerCase()}`}>{models.some(m=>m.provider===provider.name.toLowerCase())?'Manage models':'Add models'}</a> : <span className="provider-help"><button type="button" aria-describedby={`help-${provider.name}`} className="provider-help-button">Not configured <span aria-hidden="true">ⓘ</span></button><span className="provider-tooltip" id={`help-${provider.name}`} role="tooltip">Set {provider.variable}.</span></span>}
+                    {provider.configured ? <a className="provider-test-button" href={`/models?provider=${provider.name.toLowerCase()}${models.some(m=>m.provider===provider.name.toLowerCase())?'':'&tab=add'}`}>{models.some(m=>m.provider===provider.name.toLowerCase())?'Manage models':'Add models'}</a> : <span className="provider-help"><button type="button" aria-describedby={`help-${provider.name}`} className="provider-help-button">Not configured <span aria-hidden="true">ⓘ</span></button><span className="provider-tooltip" id={`help-${provider.name}`} role="tooltip">Set {provider.variable}.</span></span>}
                   </li>)}
                 </ul>
               </div>
@@ -526,8 +542,8 @@ export default function Home() {
               {endpoints.map((e) => (
                 <div key={e.id} className="border-t console-border py-4">
                   <div className="flex justify-between gap-3">
-                    <strong>{e.domain}</strong>
-                    <span className="console-badge">
+                    <div className="flex items-center gap-2 min-w-0"><EndpointFavicon domain={e.domain}/><strong className="break-all">{e.domain}</strong></div>
+                    <span className={`console-badge${e.revoked?'':' console-badge-active'}`}>
                       {e.revoked ? "Revoked" : "Active"}
                     </span>
                   </div>
@@ -542,9 +558,9 @@ export default function Home() {
                   {!e.revoked && (
                     <button
                       className="btn btn-sm btn-outline console-revoke mt-3"
-                      onClick={() => revoke(e.id)}
+                      onClick={() => revoke(e.id, e.domain)}
                     >
-                      Revoke key
+                      <IoMdClose aria-hidden="true" /> Revoke key
                     </button>
                   )}
                 </div>

@@ -1,6 +1,7 @@
 import { isAdmin } from '../../../lib/auth';
 import { available, ollamaChatUrl, type Provider } from '../../../lib/providers';
 import { nativeGenerate, NativeProviderError } from '../../../lib/native-providers';
+import { generateImage, imageMime } from '../../../lib/image-generation';
 
 export const maxDuration = 60;
 const schema = { type:'object', properties:{ answer:{type:'string'}, source_url:{type:'string'} }, required:['answer','source_url'], additionalProperties:false };
@@ -12,6 +13,11 @@ export async function POST(req:Request) {
  let body:Record<string,unknown>;
  try { const parsed=await req.json(); if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)) throw Error(); body=parsed; } catch {return Response.json({error:'Expected a JSON object'},{status:400});}
  const {provider,model,structuredOutputs,webSearch,prompt}=body;
+ if(body.kind==='image') {
+  if(!['openai','gemini'].includes(provider as string)||typeof model!=='string'||!model.trim()||model.length>200||/[\r\n\0]/.test(model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>10000)return Response.json({error:'Choose an image provider, model and prompt.'},{status:400});
+  if(!available(provider as Provider))return Response.json({error:'This provider is not configured.'},{status:400});
+  try {const image=await generateImage(provider as 'openai'|'gemini',model.trim(),prompt);return Response.json({passed:true,detail:'The model returned an image.',image,mimeType:imageMime(image)})}catch{return Response.json({error:'The image model test failed. Check the model and provider configuration.'},{status:502})}
+ }
  if(!['openai','ollama','anthropic','gemini'].includes(provider as string) || typeof model!=='string' || !model.trim() || model.length>200 || /[\r\n\0]/.test(model) || typeof structuredOutputs!=='boolean' || typeof webSearch!=='boolean') return Response.json({error:'Choose a provider, model and test options.'},{status:400});
  if(!available(provider as Provider))return Response.json({error:'This provider is not configured.'},{status:400});
  if(provider==='ollama' && webSearch)return Response.json({error:'Web search is not supported for Ollama.'},{status:400});

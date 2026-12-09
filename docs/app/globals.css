@@ -76,6 +76,7 @@ input {
 .navlinks a.nav-github:hover, .navlinks a.nav-github:focus-visible { background: #333; color: #fdd002; }
 .navlinks a.nav-github:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .nav-toggle { display: none; }
+.test-generated-image { display: block; width: auto; max-width: min(100%, 320px); max-height: 320px; height: auto; border-radius: 8px; margin-top: 12px; }
 @media (max-width: 760px) {
     .nav:has(.nav-menu) { justify-content: space-between; flex-wrap: nowrap; }
     .nav-menu { position: relative; }
