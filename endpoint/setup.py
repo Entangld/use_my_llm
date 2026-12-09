@@ -10,7 +10,7 @@ import secrets
 import shutil
 import subprocess
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -25,6 +25,20 @@ def url_ok(value, schemes):
         return parsed.scheme in schemes and bool(parsed.hostname) and parsed.port != 0
     except ValueError:
         return False
+
+def verify_full_sslmode(value):
+    """Upgrade require in the URL query without rewriting credentials or other parameters."""
+    address, fragment_separator, fragment = value.partition("#")
+    base, separator, query = address.partition("?")
+    if not separator:
+        return value
+    parameters = []
+    for parameter in query.split("&"):
+        name, equals, setting = parameter.partition("=")
+        if equals and unquote_plus(name) == "sslmode" and unquote_plus(setting) == "require":
+            parameter = name + "=verify-full"
+        parameters.append(parameter)
+    return base + separator + "&".join(parameters) + fragment_separator + fragment
 
 def prompt(label, check, hint):
     while True:
@@ -63,6 +77,8 @@ def main(local=False):
     if not url_ok(database, {"postgres", "postgresql"}) or "$" in database or "\n" in database or "\r" in database:
         say("Enter a valid PostgreSQL URL. Percent-encode special characters, including $ in credentials.", "red")
         return 1
+    if not local:
+        database = verify_full_sslmode(database)
     if local:
         origin = "http://localhost:3000"
     else:
