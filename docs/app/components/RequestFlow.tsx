@@ -5,9 +5,8 @@ import {
   FiCheckCircle,
   FiKey,
   FiShield,
-  FiSettings,
   FiList,
-  FiShare2,
+  FiFileText,
 } from "react-icons/fi";
 import { RiAiGenerate2Line } from "react-icons/ri";
 
@@ -28,34 +27,32 @@ const steps = [
     Icon: FiShield,
   },
   {
-    label: "Your AI model",
+    label: "Execution model",
     description:
       "Processes an allowed request and returns a response to the app.",
     Icon: RiAiGenerate2Line,
   },
 ];
-const setupSteps = [
+const definitions = [
   {
-    label: "Add your models",
-    description: "Configure providers and test the models you want to use.",
-    Icon: RiAiGenerate2Line,
+    label: "The endpoint",
+    description: "A connection for one app, with its own URL, API key, usage terms, and execution model. The app uses it to send requests to your AI service.",
+    Icon: FiKey,
   },
   {
-    label: "Choose a guard",
-    description:
-      "Select the model that will check requests against your terms.",
+    label: "The terms",
+    description: "The rules you write for an endpoint, describing how its app is allowed to use your AI service.",
+    Icon: FiFileText,
+  },
+  {
+    label: "The guard model",
+    description: "The model that checks requests against the endpoint's terms. You choose one guard for your service, shared by all endpoints.",
     Icon: FiShield,
   },
   {
-    label: "Create an endpoint",
-    description:
-      "Enter the app domain, set terms, and choose its model and capabilities.",
-    Icon: FiSettings,
-  },
-  {
-    label: "Connect the app",
-    description: "Give the app its endpoint URL and the key created for it.",
-    Icon: FiShare2,
+    label: "The execution model",
+    description: "The model that performs the app's AI task after a request passes the guard. You choose it separately for each endpoint.",
+    Icon: RiAiGenerate2Line,
   },
 ];
 
@@ -85,32 +82,25 @@ export default function RequestFlow() {
           Choose your models, set the terms for an app, and connect it to your
           own AI endpoint.
         </p>
-        <h3 className="request-flow-phase">01 / Set it up</h3>
-        <ol className="request-flow-steps">
-          {setupSteps.map(({ label, description, Icon }, index) => (
-            <li className="request-flow-step" key={label}>
-              {index > 0 && (
-                <span className="request-flow-arrow" aria-hidden="true">
-                  <FiArrowRight className="request-flow-arrow-wide" />
-                  <FiArrowDown className="request-flow-arrow-narrow" />
-                </span>
-              )}
-              <div className="request-flow-card">
-                <span className="request-flow-icon">
-                  <Icon aria-hidden="true" />
-                </span>
-                <span className="request-flow-number">0{index + 1}</span>
-                <h3>{label}</h3>
-                <p>{description}</p>
-              </div>
-            </li>
+        <h3 className="request-flow-phase">01 / Definitions</h3>
+        <p className="request-flow-intro">
+          These are the parts you configure to connect an app to your AI service.
+        </p>
+        <dl className="request-flow-definitions">
+          {definitions.map(({ label, description, Icon }) => (
+            <div className="request-flow-definition" key={label}>
+              <span className="request-flow-icon"><Icon aria-hidden="true" /></span>
+              <dt>{label}</dt>
+              <dd>{description}</dd>
+            </div>
           ))}
-        </ol>
+        </dl>
         <h3 className="request-flow-phase">
           02 / When the app sends a request
         </h3>
         <p className="request-flow-intro">
-          Your endpoint checks each request before it reaches your model.
+          Once connected, the app sends requests to your endpoint. The guard
+          checks each request before it reaches the execution model.
         </p>
         <ol className="request-flow-steps">
           {steps.map(({ label, description, Icon }, index) => (

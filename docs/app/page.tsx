@@ -1,7 +1,6 @@
 import NavLinks from "./components/NavLinks";
 import Brand from "./components/Brand";
 import HeroDiagram from "./components/HeroDiagram";
-import RequestFlow from "./components/RequestFlow";
 export default function Home() {
   return (
     <>
@@ -41,11 +40,10 @@ export default function Home() {
               <h2 id="get-started-title">Run your own endpoint service.</h2>
               <p>Start by making a copy of the Use My LLM Next.js project and cloning it to your computer. Follow the setup guide to connect a database and create your admin account.</p>
               <p>Deploy your copy to Vercel. That Vercel project hosts your private console and the endpoints you create for your apps. Each endpoint has its own URL and API key, so you can control access separately.</p>
+              <div className="getting-started-actions"><a className="primary" href="/get-started">Get started</a><a className="secondary" href="/how-it-works">How it works</a></div>
             </div>
-            <a className="primary" href="/get-started">Get started</a>
           </div>
         </section>
-        <RequestFlow />
         <section className="section" id="test">
           <div className="tester-callout">
             <div>

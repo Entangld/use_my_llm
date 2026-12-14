@@ -80,6 +80,7 @@ input {
 .getting-started-panel h2 { margin: 14px 0; }
 .getting-started-panel p { max-width: 75ch; margin: 12px 0 0; color: var(--muted); line-height: 1.65; }
 .getting-started-panel .primary { flex: none; }
+.getting-started-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 @media (max-width: 760px) { .getting-started-panel { align-items: flex-start; flex-direction: column; } }
 .request-flow-panel { padding: clamp(24px, 4vw, 48px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); }
 .request-flow-panel h2 { margin: 14px 0 0; }
@@ -98,6 +99,10 @@ input {
 .request-flow-blocked { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid #a03931; border-radius: 4px; color: #882f29; background: #fde8e7; font-size: .8rem; line-height: 1.45; }
 .request-flow-footer { margin: 22px 0 0; font-size: .9rem; }
 .request-flow-phase { margin: 36px 0 0; font-size: 1rem; font-weight: 700; letter-spacing: .03em; }
+.request-flow-definitions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 24px 0 0; }
+.request-flow-definition { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.request-flow-definition dt { margin-top: 14px; font-weight: 700; }
+.request-flow-definition dd { margin: 6px 0 0; color: var(--muted); font-size: .9rem; line-height: 1.55; }
 .request-flow-details { display: grid; gap: 0; margin-top: 42px; border-top: 1px solid var(--line); }
 .request-flow-detail { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: start; gap: clamp(24px, 4vw, 52px); padding: 42px 0; border-bottom: 1px solid var(--line); }
 .request-flow-detail-number { font-size: .75rem; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
@@ -113,9 +118,11 @@ input {
     .request-flow-arrow-wide { display: none; }
     .request-flow-arrow-narrow { display: block; }
     .request-flow-detail { grid-template-columns: minmax(0, 1fr); padding: 32px 0; }
+    .request-flow-definitions { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-color-scheme: dark) {
     .request-flow-card { background: #171717; }
+    .request-flow-definition { background: #171717; }
     .request-flow-allowed { color: #a9e6b8; }
     .request-flow-blocked { color: #ffc1b6; background: #51231f; border-color: #df7770; }
 }
