@@ -1,7 +1,7 @@
 import NavLinks from "./components/NavLinks";
 import Brand from "./components/Brand";
 import HeroDiagram from "./components/HeroDiagram";
-import { FiShield, FiActivity, FiKey } from "react-icons/fi";
+import RequestFlow from "./components/RequestFlow";
 export default function Home() {
   return (
     <>
@@ -34,84 +34,18 @@ export default function Home() {
           </div>
           <HeroDiagram />
         </header>
-        <section className="section" id="how">
-          <div className="eyebrow">A little more control</div>
-          <h2>
-            One endpoint.
-            <br />
-            Your rules.
-          </h2>
-          <p className="section-intro">
-            Use My LLM sits between an application and your model, giving you a
-            place to set boundaries and review activity.
-          </p>
-          <div className="grid">
-            <div className="feature">
-              <div className="iconbox">
-                <FiKey />
-              </div>
-              <h3>Keys with a purpose</h3>
-              <p>
-                Create a separate endpoint and key for each application. Revoke
-                access whenever you need to.
-              </p>
+        <section className="section" aria-labelledby="get-started-title">
+          <div className="getting-started-panel">
+            <div>
+              <div className="eyebrow">Get started</div>
+              <h2 id="get-started-title">Run your own endpoint service.</h2>
+              <p>Start by making a copy of the Use My LLM Next.js project and cloning it to your computer. Follow the setup guide to connect a database and create your admin account.</p>
+              <p>Deploy your copy to Vercel. That Vercel project hosts your private console and the endpoints you create for your apps. Each endpoint has its own URL and API key, so you can control access separately.</p>
             </div>
-            <div className="feature">
-              <div className="iconbox">
-                <FiShield />
-              </div>
-              <h3>Terms you set</h3>
-              <p>
-                A separate model screens requests against your terms and flags
-                suspicious activity or revokes a key for clear violations.
-              </p>
-            </div>
-            <div className="feature">
-              <div className="iconbox">
-                <FiActivity />
-              </div>
-              <h3>See the activity</h3>
-              <p>
-                Review request logs in your private console and decide when an
-                application should lose access.
-              </p>
-            </div>
+            <a className="primary" href="/get-started">Get started</a>
           </div>
         </section>
-        <section className="section">
-          <div className="eyebrow">How it works</div>
-          <h2>
-            Set it up once.
-            <br />
-            Stay in control.
-          </h2>
-          <div className="steps">
-            <div className="step">
-              <b>01 / HOST</b>
-              <h3>Run your server</h3>
-              <p>
-                Choose a model, configure the screening provider, and define
-                your terms of use.
-              </p>
-            </div>
-            <div className="step">
-              <b>02 / CONNECT</b>
-              <h3>Create a key</h3>
-              <p>
-                Create a dedicated endpoint for an application and share its
-                base URL and key.
-              </p>
-            </div>
-            <div className="step">
-              <b>03 / REVIEW</b>
-              <h3>Keep an eye on activity</h3>
-              <p>
-                Inspect requests, investigate suspicious use, and revoke access
-                from your console.
-              </p>
-            </div>
-          </div>
-        </section>
+        <RequestFlow />
         <section className="section" id="test">
           <div className="tester-callout">
             <div>

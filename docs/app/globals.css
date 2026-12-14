@@ -76,6 +76,49 @@ input {
 .navlinks a.nav-github:hover, .navlinks a.nav-github:focus-visible { background: #333; color: #fdd002; }
 .navlinks a.nav-github:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .nav-toggle { display: none; }
+.getting-started-panel { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: clamp(24px, 4vw, 48px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+.getting-started-panel h2 { margin: 14px 0; }
+.getting-started-panel p { max-width: 75ch; margin: 12px 0 0; color: var(--muted); line-height: 1.65; }
+.getting-started-panel .primary { flex: none; }
+@media (max-width: 760px) { .getting-started-panel { align-items: flex-start; flex-direction: column; } }
+.request-flow-panel { padding: clamp(24px, 4vw, 48px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); }
+.request-flow-panel h2 { margin: 14px 0 0; }
+.request-flow-intro, .request-flow-footer { color: var(--muted); }
+.request-flow-intro { margin: 12px 0 0; }
+.request-flow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; padding: 0; margin: 28px 0 0; list-style: none; }
+.request-flow-step { position: relative; min-width: 0; }
+.request-flow-card { min-height: 190px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.request-flow-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #fdd002; color: #171717; font-size: 1.25rem; }
+.request-flow-number { float: right; color: var(--muted); font-size: .8rem; font-weight: 700; }
+.request-flow-card h3 { margin: 18px 0 6px; font-size: 1rem; }
+.request-flow-card p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.request-flow-arrow { position: absolute; top: 30px; left: -20px; display: grid; place-items: center; width: 16px; color: var(--muted); }
+.request-flow-arrow-narrow { display: none; }
+.request-flow-allowed { display: flex; align-items: center; gap: 5px; margin-top: 12px; color: #236940; font-size: .78rem; font-weight: 700; }
+.request-flow-blocked { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid #a03931; border-radius: 4px; color: #882f29; background: #fde8e7; font-size: .8rem; line-height: 1.45; }
+.request-flow-footer { margin: 22px 0 0; font-size: .9rem; }
+.request-flow-phase { margin: 36px 0 0; font-size: 1rem; font-weight: 700; letter-spacing: .03em; }
+.request-flow-details { display: grid; gap: 0; margin-top: 42px; border-top: 1px solid var(--line); }
+.request-flow-detail { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: start; gap: clamp(24px, 4vw, 52px); padding: 42px 0; border-bottom: 1px solid var(--line); }
+.request-flow-detail-number { font-size: .75rem; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
+.request-flow-detail h3 { margin: 12px 0 14px; font-size: clamp(1.4rem, 2.3vw, 2rem); line-height: 1.15; letter-spacing: -.035em; }
+.request-flow-detail p { margin: 0 0 14px; color: var(--muted); line-height: 1.65; }
+.request-flow-screenshot { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.request-flow-screenshot img { display: block; width: 100%; height: auto; }
+.request-flow-guide-link { display: inline-flex; align-items: center; gap: 8px; margin-top: 26px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 760px) {
+    .request-flow-steps { grid-template-columns: 1fr; gap: 28px; }
+    .request-flow-card { min-height: 0; }
+    .request-flow-arrow { top: -23px; left: 20px; }
+    .request-flow-arrow-wide { display: none; }
+    .request-flow-arrow-narrow { display: block; }
+    .request-flow-detail { grid-template-columns: minmax(0, 1fr); padding: 32px 0; }
+}
+@media (prefers-color-scheme: dark) {
+    .request-flow-card { background: #171717; }
+    .request-flow-allowed { color: #a9e6b8; }
+    .request-flow-blocked { color: #ffc1b6; background: #51231f; border-color: #df7770; }
+}
 .test-generated-image { display: block; width: auto; max-width: min(100%, 320px); max-height: 320px; height: auto; border-radius: 8px; margin-top: 12px; }
 @media (max-width: 760px) {
     .nav:has(.nav-menu) { justify-content: space-between; flex-wrap: nowrap; }
