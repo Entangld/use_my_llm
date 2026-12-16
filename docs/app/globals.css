@@ -411,6 +411,16 @@ input {
 .guide-tool p { color: var(--muted); font-size: .9rem; line-height: 1.5; margin: 0; }
 .guide-step { border-top: 1px solid var(--line); padding: 30px 0; line-height: 1.7; }
 .guide-step h2 { font-size: 1.45rem; line-height: 1.2; letter-spacing: -.035em; margin: 8px 0 16px; }
+.api-route { margin: 20px 0; padding: 20px; border: 1px solid var(--line); border-left: 4px solid; border-radius: 10px; background: var(--surface); }
+.api-route-get { border-left-color: #3b82f6; }
+.api-route-post { border-left-color: #249764; }
+.api-route-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.api-route-heading h3 { margin: 0; font-size: 1rem; }
+.api-route-heading code { overflow-wrap: anywhere; }
+.api-method { padding: 3px 8px; border-radius: 5px; font-size: .8rem; font-weight: 800; }
+.api-route-get .api-method { background: #dbeafe; color: #174a91; }
+.api-route-post .api-method { background: #d4f2df; color: #155d39; }
+.api-route p:last-child { margin-bottom: 0; }
 .guide-step p, .guide-step li { margin-bottom: 12px; }
 .guide-step ol, .guide-step ul { padding-left: 24px; list-style: revert; }
 .guide a { text-decoration: underline; text-underline-offset: 3px; }
