@@ -3,7 +3,19 @@
 import { useState } from 'react';
 import { IoCopyOutline } from 'react-icons/io5';
 
-export default function CopyCommand({ command }: { command: string }) {
+function highlightJavaScript(code: string) {
+ const tokens = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:import|from|const|let|if|else|throw|new|await|return|true|false)\b|\b\d+\b)/g;
+ return code.split(tokens).map((part, index) => {
+  let kind = '';
+  if (/^\/\//.test(part) || /^\/\*/.test(part)) kind = 'comment';
+  else if (/^["'`]/.test(part)) kind = 'string';
+  else if (/^(?:import|from|const|let|if|else|throw|new|await|return|true|false)$/.test(part)) kind = 'keyword';
+  else if (/^\d+$/.test(part)) kind = 'number';
+  return kind ? <span className={`syntax-${kind}`} key={index}>{part}</span> : part;
+ });
+}
+
+export default function CopyCommand({ command, language, wrap = false }: { command: string; language?: 'javascript'; wrap?: boolean }) {
  const [status, setStatus] = useState('');
 
  async function copy() {
@@ -15,5 +27,5 @@ export default function CopyCommand({ command }: { command: string }) {
   }
  }
 
- return <div className="copy-command"><div className={`copy-command-box${command.includes('\n') ? ' copy-command-multiline' : ''}`}><pre><code>{command}</code></pre><button type="button" onClick={copy} aria-label={`Copy command: ${command}`}><IoCopyOutline aria-hidden="true"/></button></div><span className="copy-status" role="status">{status}</span></div>;
+ return <div className={`copy-command${wrap ? ' copy-command-wrap' : ''}`}><div className={`copy-command-box${command.includes('\n') ? ' copy-command-multiline' : ''}`}><pre><code>{language === 'javascript' ? highlightJavaScript(command) : command}</code></pre><button type="button" onClick={copy} aria-label={language ? 'Copy code' : wrap ? 'Copy text' : 'Copy command'}><IoCopyOutline aria-hidden="true"/></button></div><span className="copy-status" role="status">{status}</span></div>;
 }

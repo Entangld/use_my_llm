@@ -4,13 +4,67 @@ import CopyCommand from '../components/CopyCommand';
 
 export const metadata={title:'Developers | Use My LLM',description:'The current gateway API and guidance for alternative implementations.'};
 
+const capabilityExample = `import OpenAI from "openai";
+
+// Server-side example. Use the endpoint URL and key provided by the user.
+const baseURL = process.env.USE_MY_LLM_BASE_URL?.replace(/\\/+$/, "");
+const apiKey = process.env.USE_MY_LLM_API_KEY;
+if (!baseURL || !apiKey) throw new Error("Endpoint URL and key are required");
+
+const discovery = await fetch(\`\${baseURL}/responses\`, {
+  headers: { Authorization: \`Bearer \${apiKey}\` },
+});
+if (!discovery.ok) {
+  throw new Error(\`Capability check failed: \${discovery.status}\`);
+}
+const { capabilities } = await discovery.json();
+const client = new OpenAI({ baseURL, apiKey });
+console.log(capabilities);`;
+
+const textExample = `// Continue after the capability check above.
+const response = await client.responses.create({
+  model: "private",
+  input: "Explain why cats purr.",
+});
+console.log(response.output_text);`;
+
+const imageExample = `// Continue after the capability check above.
+if (capabilities.image_generation) {
+  const image = await client.images.generate({
+    model: "private",
+    prompt: "A watercolor painting of a sleeping cat",
+    n: 1,
+  });
+  const base64 = image.data?.[0]?.b64_json;
+  if (!base64) throw new Error("No image returned");
+  // Detect the image format from the returned bytes before choosing a file extension.
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile("generated-image", Buffer.from(base64, "base64"));
+} else {
+  console.log("Image generation is not enabled for this endpoint.");
+}`;
+
+const integrationPrompt = `Help me integrate my application with a user-provided Use My LLM endpoint. First inspect my existing architecture and identify where settings and AI requests belong. Preserve the app's current behavior and adapt the implementation to its language and framework.
+
+The user supplies a base URL ending in /e/ENDPOINT_ID/v1 and an app-specific API key. Keep the key out of source code, logs, and any client-side bundle when requests run on a server. Treat it as sensitive and follow the application's existing secure storage and access controls.
+
+Before using the endpoint, send GET BASE_URL/responses with Authorization: Bearer API_KEY. This Use My LLM extension returns a capabilities object with boolean structured_outputs, web_search, image_generation, function_calling, image_inputs, and file_inputs fields. Only enable optional features when advertised; refresh capabilities when the connection changes.
+
+Use the OpenAI SDK with the user's base URL and key. For text, call the Responses API with model "private" and a string input. For image generation, only when advertised, call images.generate with model "private", a prompt and n: 1, and handle data[0].b64_json. Support only the features my app actually needs. Do not assume streaming, conversations, function calling, image inputs, file inputs, image editing, multiple images, or image size and quality options work.
+
+Handle authentication failures, connection errors and unsupported capabilities clearly. A 403 can mean the guard found a terms violation and revoked the key; show the error and do not automatically retry. Respect the endpoint's usage terms, protect user data, and account for CORS if the browser calls the endpoint directly. Explain any changes you make and how to test them. Reference https://usemyllm.dev/developers for the current contract.`;
+
 export default function Developers(){return <div className="wrap"><nav className="nav"><Brand/><NavLinks developers/></nav><main className="guide">
  <div className="eyebrow">Developers</div><h1>Build with Use My LLM.</h1><p className="guide-intro">Connect an application to a user’s endpoint, or build your own gateway that speaks the same API.</p>
- <section className="guide-step"><h2>The current API contract</h2><p>The reference implementation exposes a subset of the OpenAI API. It is not a complete OpenAI implementation or a separately versioned formal standard. The base URL is <code>https://your-host/e/ENDPOINT_ID/v1</code>; requests use <code>Authorization: Bearer API_KEY</code>. The endpoint owner chooses the actual model; callers can send a model value such as <code>private</code>.</p>
+ <section className="guide-step"><h2>Connect in two steps</h2><p>Ask the user for their endpoint base URL and app-specific API key. The base URL looks like <code>https://your-host/e/ENDPOINT_ID/v1</code>. First discover the endpoint’s capabilities, then use the OpenAI SDK to make supported requests. The endpoint owner selects the actual model; use <code>private</code> as the model value.</p><p>The reference implementation exposes a subset of the OpenAI API. It is not a complete OpenAI implementation or a separately versioned formal standard.</p>
+ <h3>1. Discover the endpoint’s capabilities</h3><p>Install the <a href="https://developers.openai.com/api/docs/quickstart">OpenAI SDK for JavaScript</a> with <code>npm install openai</code>. The following Node.js example reads the user’s endpoint URL and key from environment variables. It checks capabilities with a standard HTTP request, then creates an SDK client for the next examples. Use the base URL exactly as supplied, including <code>/v1</code>, without adding <code>/responses</code>.</p><CopyCommand command={capabilityExample} language="javascript"/><p>Keep the key private and associate it with the correct user. The examples run on a trusted server; do not put the key in a client-side bundle or source control. A browser integration must handle the endpoint’s CORS policy.</p>
  <div className="api-route api-route-get"><div className="api-route-heading"><span className="api-method">GET</span><code>/responses</code><h3>Discover capabilities</h3></div><p>This Use My LLM extension is not an OpenAI route. It requires the endpoint key and returns <code>object: capabilities</code>, <code>model: private</code>, and a <code>capabilities</code> object containing boolean <code>structured_outputs</code>, <code>web_search</code>, <code>image_generation</code>, <code>function_calling</code>, <code>image_inputs</code>, and <code>file_inputs</code>. The last three are currently false. Image generation is advertised only when an image model is configured.</p></div>
- <div className="api-route api-route-post"><div className="api-route-heading"><span className="api-method">POST</span><code>/responses</code><h3>Generate text</h3></div><p>Accepts a string <code>input</code>, optional string <code>instructions</code>, and <code>model</code>. It returns an OpenAI Responses-style object with message content under <code>output</code>. When enabled, <code>text.format</code> can request JSON or a JSON schema, and <code>tools</code> can request web search. Provider support and tool-choice restrictions apply. Streaming, conversations, function calls, image inputs, and file inputs are not supported.</p><p><a href="https://developers.openai.com/api/reference/resources/responses/methods/create">OpenAI Responses API reference</a></p><CopyCommand command={'curl "$BASE_URL/responses" \\\n  -H "Authorization: Bearer $API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model":"private","input":"Hello"}\''}/></div>
- <div className="api-route api-route-post"><div className="api-route-heading"><span className="api-method">POST</span><code>/images/generations</code><h3>Generate an image</h3></div><p>When advertised, this route accepts <code>model</code>, a string <code>prompt</code>, and optionally <code>n: 1</code>. It returns <code>created</code> and a <code>data</code> array containing <code>b64_json</code>. Image editing, streaming, multiple images, and optional parameters such as size and quality are not supported. OpenAI and Gemini image models can be configured in the reference implementation.</p><p><a href="https://developers.openai.com/api/reference/resources/images">OpenAI Images API reference</a></p></div>
+ <h3>2. Make supported requests with the OpenAI SDK</h3><p>Use the <code>client</code> and <code>capabilities</code> from the first example in the calls below. The user’s terms apply to every request, so use prompts permitted by those terms. Check the relevant capability before enabling structured outputs, web search, or image generation.</p>
+ <div className="api-route api-route-post"><div className="api-route-heading"><span className="api-method">POST</span><code>/responses</code><h3>Generate text</h3></div><p>Accepts a string <code>input</code>, optional string <code>instructions</code>, and <code>model</code>. It returns an OpenAI Responses-style object with message content under <code>output</code>. When enabled, <code>text.format</code> can request JSON or a JSON schema, and <code>tools</code> can request web search. Provider support and tool-choice restrictions apply. Streaming, conversations, function calls, image inputs, and file inputs are not supported.</p><CopyCommand command={textExample} language="javascript"/><p><a href="https://developers.openai.com/api/reference/resources/responses/methods/create">OpenAI Responses API reference</a></p></div>
+ <div className="api-route api-route-post"><div className="api-route-heading"><span className="api-method">POST</span><code>/images/generations</code><h3>Generate an image</h3></div><p>When advertised, this route accepts <code>model</code>, a string <code>prompt</code>, and optionally <code>n: 1</code>. It returns <code>created</code> and a <code>data</code> array containing <code>b64_json</code>. Image editing, streaming, multiple images, and optional parameters such as size and quality are not supported. OpenAI and Gemini image models can be configured in the reference implementation.</p><CopyCommand command={imageExample} language="javascript"/><p><a href="https://developers.openai.com/api/reference/resources/images/methods/generate">OpenAI Images API reference</a></p></div>
  <h3>Errors and browser access</h3><p>Failures use an OpenAI-style JSON <code>error</code> object and a non-success HTTP status. Clear terms violations return 403 and revoke the endpoint key; unavailable screening blocks the request. Browser requests require an allowed origin and a successful CORS preflight. The configured hostname and its www counterpart are allowed; the bearer key remains required.</p><p>For the precise, evolving behavior, consult the <a href="https://github.com/Entangld/use_my_llm/blob/main/endpoint/README.md">endpoint guide</a> and <a href="https://github.com/Entangld/use_my_llm/tree/main/endpoint/app/e">route implementations</a>.</p></section>
+ <section className="guide-step"><div className="eyebrow">Build with AI</div><h2>Use an AI assistant to integrate your app</h2><p>Copy this prompt into your coding assistant alongside your project. Review its changes and adapt the instructions to your application. Do not paste a real endpoint key into the prompt.</p><CopyCommand command={integrationPrompt} wrap/></section>
  <section className="guide-step"><h2>Why Next.js and Vercel?</h2><p>The main reason is ease of deployment for people who are not developers. Users can fork and clone the Next.js repository, connect their copy to Vercel, and let Vercel deploy the project without managing their own server. The project provides both the private administration console and the gateway.</p><p>These are practical choices for the reference implementation, not requirements of the API. Users still need a PostgreSQL database, configured model providers, and the setup steps in the <a href="/get-started">Get started guide</a>. Deployments also need to account for provider timeouts, platform limits, migrations, and ongoing operating costs.</p></section>
  <section className="guide-step"><h2>Build an implementation in another framework</h2><p>You can use another language, framework, database, or hosting provider. To interoperate with current Use My LLM clients, preserve the observable contract above and implement the capabilities you advertise.</p><ol><li>Issue a separate endpoint URL and revocable bearer key for each app. Validate keys on every request and enforce the browser-origin policy, including preflight, without treating CORS as server-to-server authentication.</li><li>Store per-endpoint terms and execution settings and provide a guard that screens requests before execution. Fail closed if screening is unavailable; block clear violations and revoke the key. Recheck authorization and relevant settings before forwarding.</li><li>Implement capability discovery and the supported OpenAI-style routes and response shapes. Return accurate capability flags, reject unsupported parameters clearly, and never expose provider credentials.</li><li>Record the request, guard decision, outcome, and relevant model and terms version so the owner can review activity. Protect stored requests and administrative access.</li><li>Exercise the endpoint with the <a href="/test">endpoint tester</a> using a dedicated key. Its violation test can revoke that key. Also test authorization, CORS, failures, provider differences, and any advertised optional capabilities.</li></ol><p>The tester is a useful compatibility check, not a complete conformance suite. Because the contract currently follows the reference implementation, check its code and release notes for changes.</p></section>
+ <section className="guide-step"><h2>Get in touch</h2><p>Questions about building with Use My LLM? Contact <a href="mailto:niteshb@entangld.com">niteshb@entangld.com</a>.</p></section>
  </main><footer className="foot"><span>© 2026 Entangld Technologies Private Limited</span><span>Choose the model. Keep the control.</span></footer></div>}

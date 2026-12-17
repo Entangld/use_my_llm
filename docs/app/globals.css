@@ -430,6 +430,11 @@ input {
 .copy-command { margin: 12px 0; }
 .copy-command-box { position: relative; }
 .copy-command pre { margin: 0; padding-right: 90px; }
+.guide .copy-command-wrap pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy-command .syntax-keyword { color: #7c3aed; font-weight: 600; }
+.copy-command .syntax-string { color: #087443; }
+.copy-command .syntax-comment { color: #596579; }
+.copy-command .syntax-number { color: #ad3e09; }
 .copy-command button { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); border: 0; background: transparent; color: #171717; padding: 6px; cursor: pointer; font-size: 1.25rem; }
 .copy-command button:hover { color: #946900; }
 .copy-command button:active { color: #d29d00; }
@@ -438,6 +443,10 @@ input {
 .copy-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (prefers-color-scheme: dark) {
     .guide .copy-command pre code { color: inherit; }
+    .copy-command .syntax-keyword { color: #c4b5fd; }
+    .copy-command .syntax-string { color: #86efac; }
+    .copy-command .syntax-comment { color: #adb9c9; }
+    .copy-command .syntax-number { color: #fdba74; }
     .copy-command button { color: #d1d5db; }
     .copy-command button:hover { color: #fdd002; }
     .copy-command button:active { color: #fdd002; }

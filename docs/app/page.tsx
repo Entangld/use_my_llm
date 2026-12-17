@@ -44,6 +44,29 @@ export default function Home() {
             </div>
           </div>
         </section>
+        <section className="section" aria-labelledby="build-with-use-my-llm-title">
+          <div className="getting-started-panel">
+            <div>
+              <div className="eyebrow">For developers</div>
+              <h2 id="build-with-use-my-llm-title">Build a free AI app with Use My LLM.</h2>
+              <p>
+                Let users connect their own endpoint and choose the model that
+                powers your app. They pay for their model usage, helping you
+                offer your application for free.
+              </p>
+              <p>
+                Check out Visual Book to see how an app integrates with Use My
+                LLM. Create your own endpoint and try it for yourself to
+                understand the experience from a user’s perspective.
+              </p>
+              <div className="getting-started-actions">
+                <a className="primary" href="https://visualbook.dev">Explore Visual Book</a>
+                <a className="secondary" href="/get-started">Create an endpoint</a>
+                <a className="secondary" href="/developers">Developer guide</a>
+              </div>
+            </div>
+          </div>
+        </section>
         <section className="section" id="test">
           <div className="tester-callout">
             <div>
