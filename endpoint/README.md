@@ -39,6 +39,28 @@ The setup script runs the database initialization and admin provisioning locally
 
 ### Upgrading an existing installation
 
+To update a fork and its existing database together, run this from your local clone:
+
+```sh
+python3 endpoint/update.py
+```
+
+By default the script selects the latest published stable GitHub release. To choose a specific published release, including a pre-release, pass its tag:
+
+```sh
+python3 endpoint/update.py --version v1.0.0
+```
+
+Enter the PostgreSQL URL for your existing endpoint database when prompted. Input is hidden. Alternatively, set `DATABASE_URL` in the environment or pass `--database-url`, noting that command-line arguments can be saved in shell history. Back up the database before upgrading. The script fetches the selected release tag and your fork's `origin/main`, fast-forwards your local `main` to the release commit, installs the updated endpoint dependencies, and runs the Better Auth and application migrations in order. It pushes `main` to your fork only after the migrations succeed. A connected Vercel project can then deploy the updated commit. Selecting a version requires a published GitHub release, not just a Git tag. The optional `--upstream` argument changes the Git fetch source and should point to a mirror of the official repository; release metadata always comes from the official repository.
+
+The checkout must be on `main` with no tracked changes, and the local and fork branches must be able to fast-forward to the selected release. The script does not downgrade, overwrite divergent commits, or force-push. If an update stops after changing the local checkout or applying some migrations, resolve the error and rerun it. Migrations run separately, so a failure can leave earlier migrations applied. Database changes are not rolled back if the final push or deployment fails. Check the Vercel deployment and any release instructions for environment variable changes. Git push access to the fork, GitHub release API access, and access to the database are required.
+
+The Update page in the admin console checks the latest stable release on GitHub and caches the result for up to a day. It shows the installed package version and, when Vercel supplies `VERCEL_GIT_COMMIT_SHA`, compares that commit with the release. If the commit cannot be compared, a newer version number is reported as a version-only comparison. The notice links to release notes and these instructions; it does not update or migrate the deployment automatically. Deployments made between releases can have the same package version with additional commits.
+
+For maintainers, update the version in `endpoint/package.json` and `endpoint/package-lock.json` as part of each release. Publish a GitHub release with the matching `v`-prefixed tag (for example, `v1.0.0`) on the intended commit. Until the first stable release is published, the console reports that no published release was found.
+
+The ordered list of application and authentication migrations is in `scripts/migrate-all.mjs`. When adding a migration, add it there in dependency order. The runner stops if a migration file is missing from the list.
+
 Existing databases need the settings, execution capability, provider choices, terms versioning and activity log outcome migration before deploying this version. Rerun it when upgrading even if an earlier version of this script has already been run. The migration preserves configured terms as the first revision and leaves older activity metadata unknown. From a trusted machine with the production `DATABASE_URL` set, run:
 
 ```sh
