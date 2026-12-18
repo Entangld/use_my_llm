@@ -32,6 +32,9 @@ a { color: inherit; }
 .console-brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .console-brand img { display: block; width: 200px; max-width: 55vw; height: auto; filter: brightness(0); }
 .console-navigation { flex: 1; }
+.console-announcement { display: flex; align-items: flex-start; gap: 12px; margin-top: 20px; padding: 16px 20px; border: 1px solid var(--border); border-left: 4px solid #fdd002; border-radius: 10px; background: var(--surface); color: var(--ink); }
+.console-announcement svg { flex: none; margin-top: 3px; }
+.console-announcement p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-nav { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .console-nav a, .console-signout { display: inline-flex; align-items: center; gap: 8px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-decoration: none; cursor: pointer; }
 .console-signout { margin-left: auto; font-weight: 700; }

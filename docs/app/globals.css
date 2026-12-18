@@ -452,6 +452,11 @@ input {
     .copy-command button:active { color: #fdd002; }
 }
 .guide-note { border-left: 4px solid #fdd002; padding: 2px 18px; background: var(--surface); color: var(--surface-text); }
+.guide-screenshot { margin: 16px 0 24px; }
+.guide-screenshot-frame { position: relative; }
+.guide-screenshot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+.guide-screenshot figcaption { margin-top: 8px; color: var(--muted); font-size: .9rem; }
+.guide-screenshot-highlight { position: absolute; left: 67.2%; top: 77.8%; width: 29.6%; height: 12.4%; border: 3px solid #fdd002; border-radius: 10px; box-shadow: 0 0 0 2px #171717; pointer-events: none; }
 
 .tester textarea {
     width: 100%;

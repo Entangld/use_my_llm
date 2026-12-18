@@ -59,6 +59,22 @@ The Update page in the admin console checks the latest stable release on GitHub 
 
 For maintainers, update the version in `endpoint/package.json` and `endpoint/package-lock.json` as part of each release. Publish a GitHub release with the matching `v`-prefixed tag (for example, `v1.0.0`) on the intended commit. Until the first stable release is published, the console reports that no published release was found.
 
+### Admin announcements
+
+To show a message in the admin console, edit `announcement.json` in the root of the official repository's `main` branch. For example:
+
+```json
+{
+  "minVersion": "1.0.0",
+  "maxVersion": "1.2.0",
+  "message": "Please review the upgrade instructions before updating."
+}
+```
+
+Both bounds are inclusive. Set either bound to `null` to leave that end open, or set both to `null` to target all supported versions. Versions use `major.minor.patch` format, optionally prefixed with `v`; pre-release versions are not matched. Set `message` to an empty string to remove the announcement. Publish the file to the official repository's `main` branch. Signed-in admins see matching messages on console pages, with the endpoint fetching the file directly from the official repository. Responses are cached for five minutes, and GitHub's own caching can add delay. An unavailable or invalid file is ignored and does not prevent use of the console. The message is displayed as plain text.
+
+When running locally, the endpoint reads `announcement.json` from the local repository instead, so changes appear when you reload the console. This applies in development mode and to non-Vercel deployments configured with a localhost `BETTER_AUTH_URL`. Vercel deployments always read the upstream file.
+
 The ordered list of application and authentication migrations is in `scripts/migrate-all.mjs`. When adding a migration, add it there in dependency order. The runner stops if a migration file is missing from the list.
 
 Existing databases need the settings, execution capability, provider choices, terms versioning and activity log outcome migration before deploying this version. Rerun it when upgrading even if an earlier version of this script has already been run. The migration preserves configured terms as the first revision and leaves older activity metadata unknown. From a trusted machine with the production `DATABASE_URL` set, run:
