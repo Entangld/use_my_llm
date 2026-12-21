@@ -37,17 +37,20 @@ test('release route requires admin and uses commit comparison', async () => {
   const calls = [];
   try {
     process.env.VERCEL_GIT_COMMIT_SHA = sha;
-    globalThis.fetch = async url => {
-      calls.push(url);
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, options });
       return Response.json(url.includes('/compare/') ? { status: 'behind' } : { tag_name: 'v1.1.0', draft: false, prerelease: false });
     };
     const dependencies = { '../../../lib/auth': { isAdmin: async () => true }, '../../../lib/release-status': status, '../../../package.json': { version: '1.0.0' } };
     const route = load('../app/api/release/route.ts', dependencies);
-    const result = await (await route.GET(new Request('http://localhost/api/release'))).json();
+    const response = await route.GET(new Request('http://localhost/api/release'));
+    const result = await response.json();
     assert.equal(result.status, 'update_available');
     assert.equal(result.currentCommit, sha);
     assert.equal(result.releaseUrl, 'https://github.com/Entangld/use_my_llm/releases/tag/v1.1.0');
     assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.options.cache === 'no-store'));
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
     dependencies['../../../lib/auth'].isAdmin = async () => false;
     assert.equal((await route.GET(new Request('http://localhost/api/release'))).status, 401);
     assert.equal(calls.length, 2);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FiArrowUpCircle } from 'react-icons/fi';
 
 type ReleaseInfo = {
   currentVersion: string;
@@ -38,12 +39,11 @@ export default function ReleaseNotice() {
     <div className="card-body">
       <h2 id="release-status-title" className="card-title">{available ? 'Update available' : 'Release status'}</h2>
       <p className="console-muted">Installed version {release.currentVersion}{release.currentCommit ? ` · commit ${release.currentCommit.slice(0, 7)}` : ''}</p>
-      <p role="status">{messages[release.status]}</p>
+      <p role="status" className={available ? 'release-available' : undefined}>{available && <FiArrowUpCircle aria-hidden="true"/>}<span>{messages[release.status]}</span></p>
       {release.releaseUrl && <div className="flex flex-wrap gap-4 mt-2">
         <a className="activity-link" href={release.releaseUrl}>View {release.latestVersion} release notes</a>
-        {available && <a className="activity-link" href="https://github.com/Entangld/use_my_llm/blob/main/endpoint/README.md#upgrading-an-existing-installation">Upgrade instructions</a>}
+        {available && <a className="activity-link" href="https://usemyllm.dev/update">Update instructions</a>}
       </div>}
-      <p className="console-muted text-sm">Release information is cached for up to a day.</p>
     </div>
   </section>;
 }

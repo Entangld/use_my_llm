@@ -43,6 +43,8 @@ a { color: inherit; }
 .console-nav :is(a, button):focus-visible, .console-menu-toggle:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 .console-menu-toggle { display: none; }
 .activity-link { text-decoration: underline; text-underline-offset: 3px; }
+.release-available { display: flex; align-items: flex-start; gap: 8px; width: fit-content; color: #171717; background: #fdd002; font-weight: 700; }
+.release-available svg { flex: none; margin-top: .2em; }
 @media (max-width: 760px) {
     .console-header { justify-content: space-between; }
     .console-navigation { flex: none; position: relative; }
@@ -159,6 +161,7 @@ p.console-accent { width: fit-content; background: #fdd002; }
     .console-nav a:active, .console-nav a[aria-current='page'], .console-signout:active { background: #ffffff30; }
     .console-page-title span { color: #fdd002; background: transparent; }
     .console-accent { color: #fdd002; }
+    .release-available { color: #fdd002; background: transparent; }
     .model-section-heading { background: transparent; color: #fdd002; padding-left: 0; padding-right: 0; }
     .btn.console-revoke { background: #51231f !important; color: #ffc1b6 !important; }
     .btn.console-revoke:hover, .btn.console-revoke:active { background: #6a2c26 !important; color: #ffe0da !important; }
