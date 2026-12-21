@@ -38,6 +38,7 @@ urllib.request.urlopen = mock_open
         self.git(self.upstream, 'config', 'user.name', 'Test')
         (self.upstream / 'endpoint' / 'scripts').mkdir(parents=True)
         shutil.copy(UPDATE_SCRIPT, self.upstream / 'endpoint' / 'update.py')
+        shutil.copy(UPDATE_SCRIPT.parent / 'github_cli.py', self.upstream / 'endpoint' / 'github_cli.py')
         (self.upstream / 'endpoint' / 'scripts' / 'migrate-all.mjs').write_text('// test runner\n')
         self.lock = self.upstream / 'endpoint' / 'package-lock.json'
         self.lock.write_text(json.dumps({'packages': {'node_modules/better-auth': {'version': '1.0.0'}, 'node_modules/other': {'version': '1.0.0'}}}))

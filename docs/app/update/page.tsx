@@ -14,7 +14,7 @@ export default function UpdateGuide() {
    <section className="guide-step"><div className="eyebrow">01 · Prepare</div><h2>Before you update</h2>
     <ol>
      <li>In your endpoint console, open <strong>Update</strong> and select the release notes. Review any changes to configuration or upgrade steps.</li>
-     <li>Use the computer where you cloned your GitHub fork. You need Git, Python 3, Node.js and permission to push to your fork. If you made changes to tracked files, commit or stash them first.</li>
+     <li>Use the computer where you cloned your GitHub fork. You need Git, Python 3, Node.js and permission to push to your fork. If you made changes to tracked files, commit or stash them first. The updater installs GitHub CLI if needed and asks you to sign in through your browser.</li>
      <li>If the release requires database migrations, install the <a href="https://www.postgresql.org/download/">PostgreSQL client tools</a> so the <code>pg_dump</code> command is available. Its major version must be at least as new as your database server.</li>
      <li>For an update with migrations, have your database connection string ready. You can find it in Neon under <strong>Connect</strong>. It contains a password, so keep it private. Consider an additional backup or recovery plan, such as a <a href="https://neon.com/docs/introduction/branching">Neon database branch</a>.</li>
     </ol>
@@ -27,6 +27,7 @@ export default function UpdateGuide() {
     <CopyCommand command="python3 endpoint/update.py"/>
     <p>On Windows, if <code>python3</code> is not recognized, try:</p>
     <CopyCommand command="py endpoint/update.py"/>
+    <p>If prompted, follow the GitHub CLI instructions to sign in to the GitHub account that owns your fork. The script reuses an existing login when available. If your fork uses SSH, your SSH key must also be configured for GitHub.</p>
     <p>The script compares the release with your fork. If it finds migration changes, it asks for your existing database connection string. Paste it and press Enter. Your input is hidden while you type. The script first creates a local backup, then installs the release, applies migrations, and pushes the update to your fork. If no migration changes are detected, it skips the database connection and backup.</p>
     <p>Database backups are saved in <code>use-my-llm-backups</code> inside your home folder. They contain your database records, so keep them private. The script stops if <code>pg_dump</code> cannot create a backup. To use another folder, add <code>--backup-dir</code> followed by its path.</p>
     <p>To choose a specific published release, add <code>--version</code> and its tag. Replace the example below with the version you want:</p>

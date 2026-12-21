@@ -15,11 +15,13 @@ import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 from urllib.request import Request, urlopen
+from github_cli import authenticate_github, github_remote
 
 ROOT = Path(__file__).resolve().parent.parent
 UPSTREAM = 'https://github.com/Entangld/use_my_llm.git'
 RELEASES_API = 'https://api.github.com/repos/Entangld/use_my_llm/releases'
 VERSION_PATTERN = re.compile(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?')
+GIT_AUTH_OPTIONS = []
 
 
 def run(command, *, capture=False, env=None, check=True):
@@ -31,7 +33,7 @@ def run(command, *, capture=False, env=None, check=True):
 
 
 def git(*args, capture=False, check=True):
-    return run(['git', *args], capture=capture, check=check)
+    return run(['git', *GIT_AUTH_OPTIONS, *args], capture=capture, check=check)
 
 
 def same_remote(first, second):
@@ -180,6 +182,11 @@ def main():
     push_urls = git('remote', 'get-url', '--push', '--all', 'origin', capture=True).stdout.splitlines()
     if not push_urls or any(same_remote(url, args.upstream) for url in push_urls):
         raise ValueError('origin must point to your fork, not the upstream repository.')
+
+    origin_url = git('remote', 'get-url', 'origin', capture=True).stdout.strip()
+    if any(github_remote(url) for url in [origin_url, *push_urls]):
+        global GIT_AUTH_OPTIONS
+        GIT_AUTH_OPTIONS = authenticate_github()
 
     print('Checking GitHub releases...', flush=True)
     release = get_release(args.version)
