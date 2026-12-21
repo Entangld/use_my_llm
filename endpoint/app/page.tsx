@@ -21,6 +21,7 @@ type Endpoint = {
   web_search: boolean | null;
   image_provider: 'openai'|'gemini'|null;
   image_model: string|null;
+  file_access: 'none'|'all'|'selected';
 };
 type Provider = "openai" | "ollama" | "anthropic" | "gemini";
 type Settings = {
@@ -169,6 +170,7 @@ function EndpointExecutionEditor({
         Execution model · {endpoint.execution_model || "not configured"}
       </summary>
       <form onSubmit={save} className="grid gap-3 mt-3">
+        <p className="text-sm console-muted">File access: {endpoint.file_access === "all" ? "all context files" : endpoint.file_access === "selected" ? "selected context files" : "disabled"}. Create a new endpoint to change file access.</p>
         <ExecutionFields
           locked
           value={value}
@@ -261,6 +263,9 @@ export default function Home() {
     [error, setErrorState] = useState(""),
     [created, setCreated] = useState<{baseUrl:string;apiKey:string}|null>(null),
     [models, setModels] = useState<CatalogModel[]>([]),
+    [contextFiles, setContextFiles] = useState<{id:string;filename:string;status:string}[]>([]),
+    [fileAccess, setFileAccess] = useState<"none"|"all"|"selected">("none"),
+    [selectedFiles, setSelectedFiles] = useState<string[]>([]),
     [endpoints, setEndpoints] = useState<Endpoint[]>([]),
     [settings, setSettings] = useState<Settings>({
       terms: "",
@@ -282,12 +287,13 @@ export default function Home() {
   }
   async function load() {
     try {
-    const [a, c, m] = await Promise.all([
+    const [a, c, m, f] = await Promise.all([
       fetch("/api/endpoints"),
       fetch("/api/settings"),
       fetch("/api/models"),
+      fetch("/api/context"),
     ]);
-    if (!a.ok || !c.ok || !m.ok) {
+    if (!a.ok || !c.ok || !m.ok || !f.ok) {
       setError(
         "This account is not authorized, or the database is unavailable.",
       );
@@ -295,6 +301,7 @@ export default function Home() {
     }
     setEndpoints(await a.json());
     setModels(await m.json());
+    setContextFiles((await f.json()).files);
     const config: Settings = await c.json();
     setSettings(config);
     setConfigured(true);
@@ -323,7 +330,7 @@ export default function Home() {
       const r = await fetch("/api/endpoints", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, confirmRevokeIds }),
+        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, fileAccess, fileIds:fileAccess === "selected" ? selectedFiles : [], confirmRevokeIds }),
       });
       const j = await r.json();
       if (r.status === 409 && Array.isArray(j.confirmRevokeIds)) {
@@ -338,6 +345,8 @@ export default function Home() {
       setCreated({baseUrl:window.location.origin + j.basePath,apiKey:j.apiKey});
       setDomain("");
       setNewTerms("");
+      setFileAccess("none");
+      setSelectedFiles([]);
       await load();
       break;
     }
@@ -496,6 +505,16 @@ export default function Home() {
                     availability={settings.availability}
                     models={models}
                   />
+                  <fieldset className="border console-border rounded-xl p-4 grid gap-3">
+                    <legend className="font-semibold px-1">Context files</legend>
+                    <label className="flex items-center gap-3"><input type="checkbox" className="console-checkbox" checked={fileAccess !== "none"} onChange={e => setFileAccess(e.target.checked ? "all" : "none")} /> Allow file inputs</label>
+                    <p className="text-sm console-muted">Apps can list and use your uploaded PDFs. They cannot upload files. Choose a model that supports PDF inputs. The guard screens the request text, not the contents of the files.</p>
+                    {fileAccess !== "none" && <>
+                      <label className="flex items-center gap-3"><input type="radio" className="console-radio" name="file-access" checked={fileAccess === "all"} onChange={() => setFileAccess("all")} /> All files, including future uploads</label>
+                      <label className="flex items-center gap-3"><input type="radio" className="console-radio" name="file-access" checked={fileAccess === "selected"} onChange={() => setFileAccess("selected")} /> Only selected files</label>
+                      {fileAccess === "selected" && <div className="grid gap-2 pl-6">{contextFiles.filter(f => f.status === "ready").map(f => <label key={f.id} className="flex items-center gap-3"><input type="checkbox" className="console-checkbox" checked={selectedFiles.includes(f.id)} onChange={e => setSelectedFiles(e.target.checked ? [...selectedFiles, f.id] : selectedFiles.filter(id => id !== f.id))} />{f.filename}</label>)}{!contextFiles.some(f => f.status === "ready") && <p className="text-sm console-muted">No PDFs are ready. Add files on the Context page first.</p>}</div>}
+                    </>}
+                  </fieldset>
                   <button
                     className="btn console-primary"
                     disabled={!configured}

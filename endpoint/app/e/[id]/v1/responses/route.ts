@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { accessibleFiles, parseFileInput, providerFile } from '../../../../../lib/context-access';
 import { authorize, cors, originAllowed } from '../../../../../lib/common';
 import { pool } from '../../../../../lib/db';
 import { getSettings } from '../../../../../lib/settings';
@@ -20,7 +21,7 @@ export async function OPTIONS(req:Request,{params}:Context) {
  if(!rows[0]||!originAllowed(origin,rows[0].domain))return fail('Origin not allowed',403);
  return new Response(null,{status:204,headers:{...cors(req),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout'}});
 }
-export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,image_generation:!!(endpoint.image_provider&&endpoint.image_model),function_calling:false,image_inputs:false,file_inputs:false}}, {headers:cors(req)})}
+export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,image_generation:!!(endpoint.image_provider&&endpoint.image_model),function_calling:false,image_inputs:false,file_inputs:endpoint.file_access!=='none' && endpoint.execution_provider!=='ollama'}}, {headers:cors(req)})}
 export async function POST(req:Request,{params}:Context){
  const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));
  const headers=cors(req);let body:Record<string,unknown>;
@@ -40,10 +41,13 @@ export async function POST(req:Request,{params}:Context){
  const currentEndpoint=await authorize(id,req);
  if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before execution');return fail('Key revoked',403,headers)}
  if(currentEndpoint.terms_version!==endpoint.terms_version){await finishLog(logId,'failed','Usage terms changed during screening');return fail('Endpoint settings changed; retry the request',409,headers)}
- if(currentEndpoint.execution_provider!==endpoint.execution_provider || currentEndpoint.execution_model!==endpoint.execution_model || currentEndpoint.structured_outputs!==endpoint.structured_outputs || currentEndpoint.web_search!==endpoint.web_search){await finishLog(logId,'failed','Execution settings changed during screening');return fail('Execution settings changed; retry the request',409,headers)}
+ if(currentEndpoint.execution_provider!==endpoint.execution_provider || currentEndpoint.execution_model!==endpoint.execution_model || currentEndpoint.structured_outputs!==endpoint.structured_outputs || currentEndpoint.web_search!==endpoint.web_search || currentEndpoint.file_access!==endpoint.file_access){await finishLog(logId,'failed','Execution settings changed during screening');return fail('Execution settings changed; retry the request',409,headers)}
  const allowed=['model','input','instructions','text','stream','store','tools','tool_choice'];
  if(Object.keys(body).some(k=>!allowed.includes(k)) || body.stream===true || (body.store!==undefined && body.store!==false)){const reason='Unsupported Responses API feature';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
- if(typeof body.input!=='string'||(body.instructions!==undefined&&typeof body.instructions!=='string')){const reason='Only text input and instructions are supported';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
+ const parts=parseFileInput(body.input);
+ if(!parts||(body.instructions!==undefined&&typeof body.instructions!=='string')){const reason='Unsupported input; use text and authorized file IDs';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
+ const fileIds=[...new Set(parts.flatMap(part=>part.type==='input_file'?[part.file_id]:[]))];
+ if(fileIds.length){const files=await accessibleFiles(id,currentEndpoint.file_access,fileIds);if(currentEndpoint.execution_provider==='ollama'||files.length!==fileIds.length||parts.reduce((sum,part)=>sum+(part.type==='input_file'?(files.find(file=>file.id===part.file_id)?.size_bytes??0):0),0)>=50000000){const reason='Files are unavailable, not permitted, or exceed the 50 MB total limit';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}}
  let format:unknown=undefined;const text=body.text as {format?:{type?:string,schema?:unknown}}|undefined;
  if(text?.format && text.format.type!=='text' && !settings.structuredOutputs){const reason='Structured outputs are not enabled';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  if(text?.format){if(text.format.type==='json_schema'&&text.format.schema)format=text.format.schema;else if(text.format.type==='json_object')format='json';else if(text.format.type!=='text'){await finishLog(logId,'failed','Unsupported output format');return fail('Unsupported output format',400,headers)}}
@@ -65,18 +69,23 @@ export async function POST(req:Request,{params}:Context){
  if(!available(settings.executionProvider)){await finishLog(logId,'failed','Execution provider is not configured');return fail('Execution provider is not configured',503,headers)}
  try {
   const model=settings.executionModel;
+  const refs=new Map<string,{fileId:string;uri:string|null}>();
+  if(fileIds.length && settings.executionProvider!=='ollama')for(const fileId of fileIds)refs.set(fileId,await providerFile(fileId,settings.executionProvider));
+  if(fileIds.length){const latest=await authorize(id,req);const remaining=latest?await accessibleFiles(id,latest.file_access,fileIds):[];if(!latest||latest.file_access!==endpoint.file_access||latest.terms_version!==endpoint.terms_version||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model||remaining.length!==fileIds.length){await finishLog(logId,'failed','Endpoint or file access changed before execution');return fail('Endpoint or file access changed; retry the request',409,headers)}}
+  const translated=parts.map(part=>part.type==='input_file'?{type:'input_file',file_id:refs.get(part.file_id)!.fileId}:part);
+  const input=typeof body.input==='string'?body.input:[{role:'user',content:translated}];
   if(settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') {
    if(settings.executionProvider==='anthropic' && format==='json'){await finishLog(logId,'failed','JSON object mode is not supported for Anthropic');return fail('Use a JSON schema for structured output',400,headers)}
    await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
    const useSearch=!!tools && choice!=='none';
-   const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:body.input as string,schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:useSearch,timeout:300000});
+   const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:refs.get(part.file_id)!.fileId,uri:refs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:useSearch,timeout:300000});
    await finishLog(logId,'succeeded');
    return Response.json({id:'resp_'+randomUUID().replaceAll('-',''),object:'response',created_at:Math.floor(Date.now()/1000),status:'completed',error:null,incomplete_details:null,instructions:body.instructions||null,model:'private',output:[...(result.searchUsed?[{id:'ws_'+randomUUID().replaceAll('-',''),type:'web_search_call',status:'completed'}]:[]),{id:'msg_'+randomUUID().replaceAll('-',''),type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:result.text,annotations:result.annotations}]}],parallel_tool_calls:false,tools:tools||[],tool_choice:choice||'auto',usage:result.usage},{headers});
   }
   const openai=settings.executionProvider==='openai';
   const target=openai?'https://api.openai.com/v1/responses':ollamaChatUrl();
   const upstream=openai
-   ? {model,input:body.input,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false}
+   ? {model,input,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false}
    : {model,stream:false,...(format?{format}:{}),messages:[...(body.instructions?[{role:'system',content:body.instructions}]:[]),{role:'user',content:body.input}]};
   await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
   const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(upstream),redirect:'error',signal:AbortSignal.timeout(300000)});

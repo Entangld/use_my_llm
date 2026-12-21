@@ -13,7 +13,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) 
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
  let body;try{body=await req.json()}catch{return Response.json({error:'Expected a JSON object'},{status:400})}
  const {id}=await params;
- const existing=await pool.query('SELECT structured_outputs,web_search,image_provider,image_model FROM uml_endpoints WHERE id=$1',[id]);
+ const existing=await pool.query('SELECT structured_outputs,web_search,image_provider,image_model,file_access FROM uml_endpoints WHERE id=$1',[id]);
  if(!existing.rowCount)return Response.json({error:'Endpoint not found'},{status:404});
  const current=existing.rows[0];
  if(typeof current.structured_outputs!=='boolean'||typeof current.web_search!=='boolean')return Response.json({error:'This legacy endpoint has no fixed capabilities. Create a new endpoint.'},{status:409});
@@ -22,6 +22,7 @@ export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) 
  const { validateExecution }=await import('../../../../lib/endpoint-execution');
  const execution=validateExecution(body);
  if(!execution)return Response.json({error:'Choose configured models compatible with the endpoint capabilities.'},{status:400});
+ if(current.file_access!=='none' && execution.executionProvider==='ollama')return Response.json({error:'This endpoint allows files, which this provider does not support.'},{status:400});
  if(!await modelExists(execution.executionProvider,execution.executionModel))return Response.json({error:'Add and test this execution model before selecting it.'},{status:400});
  if(execution.imageProvider&&execution.imageModel&&!await modelExists(execution.imageProvider,execution.imageModel,'image'))return Response.json({error:'Add and test this image model before selecting it.'},{status:400});
  const result=await pool.query(`UPDATE uml_endpoints SET execution_provider=$2,execution_model=$3,image_provider=$4,image_model=$5
