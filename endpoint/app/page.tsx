@@ -10,6 +10,7 @@ import ActivityList from "./components/ActivityList";
 import ModelSelect from "./components/ModelSelect";
 import EndpointCreatedDialog from "./components/EndpointCreatedDialog";
 import EndpointFavicon from "./components/EndpointFavicon";
+import { useTermsReviewDialog } from "./components/TermsReviewDialog";
 const client = createAuthClient();
 type Endpoint = {
   id: string;
@@ -197,29 +198,41 @@ function EndpointTerms({
 }) {
   const [terms, setTerms] = useState(endpoint.terms ?? "");
   const [message, setMessage] = useState("");
+  const [reviewing, setReviewing] = useState(false);
+  const termsReview = useTermsReviewDialog();
   useEffect(() => setTerms(endpoint.terms ?? ""), [endpoint.terms]);
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setMessage("");
+    setReviewing(true);
     try {
+      let reviewToken: string | undefined;
+      while (true) {
       const r = await fetch(
         "/api/endpoints/" + encodeURIComponent(endpoint.id),
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ terms }),
+          body: JSON.stringify({ terms, reviewToken }),
         },
       );
       const data = await r.json();
+      if (r.status === 422 && Array.isArray(data.ambiguities) && typeof data.reviewToken === "string") {
+        if (!await termsReview.ask(data.ambiguities, "save")) return;
+        reviewToken = data.reviewToken;
+        continue;
+      }
       if (!r.ok) {
         window.alert(data.error || "Could not save terms");
         return;
       }
       await onSaved();
       setMessage("Terms saved.");
+      break;
+      }
     } catch {
       window.alert("Could not save terms");
-    }
+    } finally { setReviewing(false); }
   }
   return (
     <details className="mt-3">
@@ -229,6 +242,7 @@ function EndpointTerms({
           ? " · version " + endpoint.terms_version
           : " · not set"}
       </summary>
+      {termsReview.dialog}
       <form onSubmit={save} className="grid gap-3 mt-3">
         <label>
           Terms
@@ -240,8 +254,8 @@ function EndpointTerms({
             required
           />
         </label>
-        <button className="btn btn-outline btn-sm" type="submit">
-          Save terms
+        <button className="btn btn-outline btn-sm" type="submit" disabled={reviewing}>
+          {reviewing ? "Checking terms…" : "Save terms"}
         </button>
         <span role="status">{message}</span>
       </form>
@@ -250,6 +264,7 @@ function EndpointTerms({
 }
 export default function Home() {
   const { data: session, isPending } = client.useSession();
+  const termsReview = useTermsReviewDialog();
   const [tab, setTab] = useState<"endpoints" | "guard" | "context" | "models" | "activity">("endpoints");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -282,6 +297,7 @@ export default function Home() {
       availability: { openai: false, ollama: false, anthropic: false, gemini: false },
       additionalCredentials: { anthropic: false, gemini: false },
     }),
+    [creating, setCreating] = useState(false),
     [configured, setConfigured] = useState(false),
     [saved, setSaved] = useState("");
   function setError(message: string) {
@@ -327,15 +343,22 @@ export default function Home() {
     e.preventDefault();
     setError("");
     if (!settings.availability[newExecution.executionProvider] || !models.some(m=>m.kind==='text'&&m.provider===newExecution.executionProvider && m.model===newExecution.executionModel)) { setError("Select an added execution model."); return; }
+    setCreating(true);
     try {
+    let reviewToken: string | undefined;
     let confirmRevokeIds: string[] = [];
     while (true) {
       const r = await fetch("/api/endpoints", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, fileAccess, fileIds:fileAccess === "selected" ? selectedFiles : [], confirmRevokeIds }),
+        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, fileAccess, fileIds:fileAccess === "selected" ? selectedFiles : [], confirmRevokeIds, reviewToken }),
       });
       const j = await r.json();
+      if (r.status === 422 && Array.isArray(j.ambiguities) && typeof j.reviewToken === "string") {
+        if (!await termsReview.ask(j.ambiguities, "create")) return;
+        reviewToken = j.reviewToken;
+        continue;
+      }
       if (r.status === 409 && Array.isArray(j.confirmRevokeIds)) {
         if (!window.confirm("An active endpoint already exists for this domain. Creating a new one will revoke its current API key, and applications using that key will stop working. Continue?")) return;
         confirmRevokeIds = j.confirmRevokeIds;
@@ -353,7 +376,7 @@ export default function Home() {
       await load();
       break;
     }
-    } catch { setError("Could not create endpoint. Please check your connection and try again."); }
+    } catch { setError("Could not create endpoint. Please check your connection and try again."); } finally { setCreating(false); }
   }
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -452,6 +475,7 @@ export default function Home() {
               {error}
             </div>
           )}
+          {termsReview.dialog}
           {created && <EndpointCreatedDialog baseUrl={created.baseUrl} apiKey={created.apiKey} onClose={()=>setCreated(null)}/>}
           <div className="console-workspace">
             <label className="console-mobile-nav">
@@ -516,6 +540,7 @@ export default function Home() {
                       required
                       placeholder="Describe allowed uses for this endpoint"
                     />
+                    <span className="block text-sm console-muted">The guard model reviews these terms for ambiguity before the endpoint is created. Its review can make mistakes.</span>
                   </label>
                   <ExecutionFields
                     value={newExecution}
@@ -535,9 +560,9 @@ export default function Home() {
                   </fieldset>
                   <button
                     className="btn console-primary"
-                    disabled={!configured}
+                    disabled={!configured || creating}
                   >
-                    Create endpoint
+                    {creating ? "Checking terms…" : "Create endpoint"}
                   </button>
                 </form>
               </div>

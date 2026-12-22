@@ -6,7 +6,7 @@ const source=ts.transpileModule(readFileSync(new URL('../app/api/endpoints/[id]/
 let saved;
 const pool={query:async(sql,args)=>{if(sql.startsWith('SELECT'))return {rowCount:saved?1:0,rows:saved?[saved]:[]};if(sql.includes('UPDATE uml_endpoints SET execution_provider')){saved={...saved,execution_provider:args[1],execution_model:args[2],image_provider:args[3],image_model:args[4]};return {rowCount:1,rows:[{id:'id'}]}};throw Error('Unexpected query')}};
 const api={};
-const mocks={'../../../../lib/auth':{isAdmin:async()=>true},'../../../../lib/db':{pool},'../../../../lib/models':{modelExists:async()=>true},'../../../../lib/endpoint-execution':{validateExecution:body=>body.webSearch&&body.executionProvider==='ollama'?null:body}};
+const mocks={'../../../../lib/auth':{isAdmin:async()=>true},'../../../../lib/db':{pool},'../../../../lib/models':{modelExists:async()=>true},'../../../../lib/terms-review':{checkTerms:async()=>null},'../../../../lib/endpoint-execution':{validateExecution:body=>body.webSearch&&body.executionProvider==='ollama'?null:body}};
 new Function('exports','require',source)(api,name=>{if(name in mocks)return mocks[name];throw Error(name)});
 const base={executionProvider:'openai',executionModel:'model',structuredOutputs:true,webSearch:true,imageProvider:'openai',imageModel:'image'};
 function request(body){return {headers:new Headers(),json:async()=>body}}

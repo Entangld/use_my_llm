@@ -209,3 +209,13 @@ p.console-accent { width: fit-content; background: #fdd002; }
 }
 
 @media (max-width: 520px) { .provider-status-list { grid-template-columns: 1fr; } }
+
+.terms-review-heading { display: flex; align-items: center; gap: 10px; }
+.terms-review-heading svg { flex: none; color: #a65c00; font-size: 1.5rem; }
+.terms-review-issues { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.terms-review-issues li { padding: 12px 14px; border-left: 4px solid #b66b00; border-radius: 6px; background: #fff1d0; color: #713d00; font-weight: 600; overflow-wrap: anywhere; }
+.terms-review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+@media (prefers-color-scheme: dark) {
+    .terms-review-heading svg { color: #ffd65a; }
+    .terms-review-issues li { background: #4a3211; border-color: #ffd05a; color: #ffe4a6; }
+}

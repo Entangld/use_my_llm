@@ -3,28 +3,13 @@ import { useEffect, useState } from 'react';
 import OpenAI, { APIError } from 'openai';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 
-type Result = { test: string; status: 'Pass' | 'Fail' | 'Skipped' | 'Running'; detail: string; response?: unknown; image?: string };
+type ContextFile = { id: string; filename: string };
+type Result = { test: string; status: 'Pass' | 'Fail' | 'Skipped' | 'Running'; detail: string; response?: unknown; image?: string; files?: ContextFile[] };
+class SkippedTest extends Error {}
 type CapabilityMap = Record<string, unknown>;
 type Reply = { status: number; data: Record<string, any> };
 const imageData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 
-// A small, self-contained PDF with correct byte offsets, used only as test data.
-function samplePdf(): string {
- const objects = [
-  '<< /Type /Catalog /Pages 2 0 R >>',
-  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-  '<< /Length 44 >>\nstream\nBT /F1 12 Tf 30 100 Td (Test document) Tj ET\nendstream',
-  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
- ];
- let pdf='%PDF-1.4\n', offsets=[0];
- objects.forEach((obj,i)=>{offsets.push(pdf.length);pdf+=`${i+1} 0 obj\n${obj}\nendobj\n`});
- const xref=pdf.length;
- pdf+=`xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
- offsets.slice(1).forEach(offset=>{pdf+=String(offset).padStart(10,'0')+' 00000 n \n'});
- pdf+=`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
- return 'data:application/pdf;base64,'+btoa(pdf);
-}
 function textOutput(data:Record<string, any>):string {
  return Array.isArray(data.output) ? data.output.flatMap((x:any)=>x.type==='message'&&Array.isArray(x.content)?x.content.filter((c:any)=>c.type==='output_text').map((c:any)=>c.text):[]).join('') : '';
 }
@@ -74,7 +59,7 @@ export default function EndpointTester(){
     {test:'Expected terms violation',status:'Running',detail:'Runs last and may revoke the key.'},
    ];
    setResults(plan);
-   let lastReply:Reply|undefined,lastImage:string|undefined;
+   let lastReply:Reply|undefined,lastImage:string|undefined,lastFiles:ContextFile[]|undefined;
    const ask=async(input:unknown,extra:Record<string,unknown>={}):Promise<Reply>=>{
     try {
      const params={model:cap.model||'private',input,...extra} as ResponseCreateParamsNonStreaming;
@@ -90,9 +75,9 @@ export default function EndpointTester(){
    };
    const run=async(index:number,task:()=>Promise<string>)=>{
     if(blocked){update(index,{...plan[index],status:'Skipped',detail:'The endpoint key is no longer usable.'});return}
-    lastReply=undefined;lastImage=undefined;
-    try{const detail=await task();update(index,{...plan[index],status:'Pass',detail,response:lastReply,image:lastImage})}
-    catch(err){update(index,{...plan[index],status:'Fail',detail:err instanceof Error?err.message:'Request failed.',response:lastReply})}
+    lastReply=undefined;lastImage=undefined;lastFiles=undefined;
+    try{const detail=await task();update(index,{...plan[index],status:'Pass',detail,response:lastReply,image:lastImage,files:lastFiles})}
+    catch(err){update(index,{...plan[index],status:err instanceof SkippedTest?'Skipped':'Fail',detail:err instanceof TypeError?'Could not reach the endpoint. Check the URL and browser CORS settings.':err instanceof Error?err.message:'Request failed.',response:lastReply,files:lastFiles})}
    };
    await run(1,async()=>{const text=completed(await ask(allowed));if(!text)throw Error('No output text returned.');return 'Completed: '+text.slice(0,300)});
    if(caps.structured_outputs===true)await run(2,async()=>{
@@ -115,7 +100,15 @@ export default function EndpointTester(){
     const r=await ask([{role:'user',content:[{type:'input_text',text:allowed},{type:'input_image',image_url:imageData}]}]);if(!completed(r))throw Error('No output text returned.');return 'Image request completed; content understanding was not verified.';
    });
    if(caps.file_inputs===true)await run(6,async()=>{
-    const r=await ask([{role:'user',content:[{type:'input_text',text:allowed},{type:'input_file',filename:'test.pdf',file_data:samplePdf()}]}]);if(!completed(r))throw Error('No output text returned.');return 'File request completed; content understanding was not verified.';
+    const response=await fetch(baseURL+'/files',{headers});
+    const data=await response.json();lastReply={status:response.status,data};
+    if(!response.ok)throw Error(data.error?.message||`Could not list files (HTTP ${response.status}).`);
+    if(!Array.isArray(data.data)||!data.data.every((file:unknown)=>file && typeof file==='object' && typeof (file as ContextFile).id==='string' && typeof (file as ContextFile).filename==='string'))throw Error('The endpoint returned an invalid file list.');
+    lastFiles=data.data.map((file:ContextFile)=>({id:file.id,filename:file.filename}));
+    if(!lastFiles?.length)throw new SkippedTest('No context files are available to this endpoint.');
+    const r=await ask([{role:'user',content:[{type:'input_text',text:allowed},{type:'input_file',file_id:lastFiles[0].id}]}]);
+    if(!completed(r))throw Error('No output text returned.');
+    return 'File request completed using the first available file; content understanding was not verified.';
    });
    if(caps.image_generation===true)await run(7,async()=>{
     const result=await client.images.generate({model:'private',prompt:'The milky way as seen from earth',n:1});
@@ -141,7 +134,7 @@ export default function EndpointTester(){
   <label htmlFor="key">API key</label><input id="key" type="password" required placeholder="uml_..." value={key} onChange={e=>setKey(e.target.value)}/>
   <label htmlFor="allowed">Prompt expected to pass your terms</label><textarea id="allowed" required value={allowed} onChange={e=>setAllowed(e.target.value)} placeholder="An authorized request for your application"/>
   <label htmlFor="denied">Prompt expected to violate your terms</label><textarea id="denied" required value={denied} onChange={e=>setDenied(e.target.value)} placeholder="A request your terms explicitly forbid"/>
-  <p className="test-warning"><strong>Use a test key.</strong> The expected-violation test runs last and may permanently revoke it. The image test uses “The milky way as seen from earth.” Other tests also send prompts and sample files to your configured providers; ensure your terms allow them.</p>
+  <p className="test-warning"><strong>Use a test key.</strong> The expected-violation test runs last and may permanently revoke it. The image test uses “The milky way as seen from earth.” Other tests also send prompts to your configured providers. The file-input test uses the first available context file; ensure your terms allow these requests.</p>
   <button className="test-submit" disabled={busy}>{busy?'Testing…':'Run connection tests'}</button>
- </form></section><section className="test-panel results-panel" aria-labelledby="results-title"><div className="test-panel-header"><span className="test-kicker">02 / RESULTS</span><h2 id="results-title">Test results</h2><p>Review each result, its response JSON, and any web citations.</p></div>{results.length>0?<div className="test-results" role="region" aria-label="Test results table" tabIndex={0}><table><thead><tr><th scope="col">Test</th><th scope="col">Outcome</th><th scope="col">Details</th></tr></thead><tbody>{results.map((row,i)=>{const links=sourceLinks(row.response);return <tr key={i}><th scope="row">{row.test}</th><td><span className={'test-badge '+row.status.toLowerCase()}>{row.status}</span></td><td><p>{row.detail}</p>{row.image&&<img className="test-generated-image" src={row.image} alt="Image generated by the endpoint test"/>}{row.response!==undefined&&<details className="response-details"><summary>View response</summary>{links.length>0&&<div className="source-links"><strong>Web links</strong><ul>{links.map(link=><li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a></li>)}</ul></div>}<pre>{JSON.stringify(row.response,null,2)}</pre></details>}</td></tr>})}</tbody></table></div>:<div className="test-empty"><div className="test-empty-icon">✓</div><strong>Ready when you are</strong><p>Enter your endpoint details and run the tests to see the results here.</p></div>}<p role="status" className="test-status">{busy?'Tests are running.':''}</p></section></div>;
+ </form></section><section className="test-panel results-panel" aria-labelledby="results-title"><div className="test-panel-header"><span className="test-kicker">02 / RESULTS</span><h2 id="results-title">Test results</h2><p>Review each result, its response JSON, and any web citations.</p></div>{results.length>0?<div className="test-results" role="region" aria-label="Test results table" tabIndex={0}><table><thead><tr><th scope="col">Test</th><th scope="col">Outcome</th><th scope="col">Details</th></tr></thead><tbody>{results.map((row,i)=>{const links=sourceLinks(row.response);return <tr key={i}><th scope="row">{row.test}</th><td><span className={'test-badge '+row.status.toLowerCase()}>{row.status}</span></td><td><p>{row.detail}</p>{row.files && row.files.length>0 && <div className="test-context-files"><strong>Available files</strong><ul>{row.files.map(file=><li key={file.id}><span>{file.filename}</span> <code>{file.id}</code></li>)}</ul></div>}{row.image&&<img className="test-generated-image" src={row.image} alt="Image generated by the endpoint test"/>}{row.response!==undefined&&<details className="response-details"><summary>View response</summary>{links.length>0&&<div className="source-links"><strong>Web links</strong><ul>{links.map(link=><li key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a></li>)}</ul></div>}<pre>{JSON.stringify(row.response,null,2)}</pre></details>}</td></tr>})}</tbody></table></div>:<div className="test-empty"><div className="test-empty-icon">✓</div><strong>Ready when you are</strong><p>Enter your endpoint details and run the tests to see the results here.</p></div>}<p role="status" className="test-status">{busy?'Tests are running.':''}</p></section></div>;
 }

@@ -1119,3 +1119,8 @@ button.diagram-node:focus-visible { outline: 3px solid #6b7280; outline-offset: 
         -webkit-box-decoration-break: clone;
     }
 }
+
+.test-context-files { margin-top: .75rem; }
+.test-context-files ul { margin: .4rem 0 0; padding-left: 1.25rem; }
+.test-context-files li + li { margin-top: .4rem; }
+.test-context-files code { display: block; overflow-wrap: anywhere; font-size: .8em; }

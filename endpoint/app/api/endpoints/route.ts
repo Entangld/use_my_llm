@@ -3,6 +3,7 @@ import { pool } from '../../../lib/db';
 import { validateExecution } from '../../../lib/endpoint-execution';
 import { digest, key, newId, validDomain, normalizeDomain, domainVariants } from '../../../lib/common';
 import { modelExists } from '../../../lib/models';
+import { checkTerms } from '../../../lib/terms-review';
 export async function GET(req:Request){if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401}); const {rows}=await pool.query('SELECT id,domain,revoked,created_at,terms,terms_version,execution_provider,execution_model,structured_outputs,web_search,image_provider,image_model,file_access FROM uml_endpoints ORDER BY created_at DESC');return Response.json(rows)}
 export async function POST(req:Request){
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
@@ -18,6 +19,7 @@ export async function POST(req:Request){
  const fileIds=body?.fileIds ?? [];
  if(!['none','all','selected'].includes(fileAccess) || !Array.isArray(fileIds) || fileIds.length>100 || fileIds.some((id:unknown)=>typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) || new Set(fileIds).size!==fileIds.length || (fileAccess==='selected' && !fileIds.length) || (fileAccess!=='selected' && fileIds.length)) return Response.json({error:'Choose valid context files for this endpoint.'},{status:400});
  if(fileAccess!=='none' && execution.executionProvider==='ollama')return Response.json({error:'File inputs are not supported by this provider.'},{status:400});
+ try {const review=await checkTerms(terms,body.reviewToken);if(review)return Response.json({error:'The guard found ambiguity in these terms.',...review},{status:422});} catch {return Response.json({error:'Could not review the terms with the guard model. Check the guard settings and try again.'},{status:503});}
  const id=newId(domain), apiKey=key(), client=await pool.connect();
  try {
   await client.query('BEGIN');

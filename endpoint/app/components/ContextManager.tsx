@@ -73,15 +73,17 @@ export default function ContextManager({ onFilesChanged }: { onFilesChanged?: (f
   } finally { setBusy(false); }
  }
 
- async function syncFile(id: string) {
-  setBusy(true); setError(''); setProgress('Checking providers…');
+ async function syncFile(id: string, provider: Provider) {
+  setBusy(true); setError(''); setProgress(`Uploading to ${labels[provider]}…`);
   try {
-   const failures = await sync(id);
+   await request(`/api/context/${id}/providers/${provider}`, { method: 'POST' });
    await load();
-   setProgress(failures.length ? 'Some provider uploads need attention.' : 'Configured providers are up to date.');
-   if (failures.length) setError(failures.join(' '));
-  } catch { setError('Could not refresh context files.'); setProgress(''); }
-  finally { setBusy(false); }
+   setProgress(`${labels[provider]} file uploaded.`);
+  } catch (cause) {
+   setError(`${labels[provider]}: ${cause instanceof Error ? cause.message : 'Upload failed.'}`);
+   setProgress('');
+   try { await load(); } catch { /* Keep the upload error visible. */ }
+  } finally { setBusy(false); }
  }
 
  async function removeFile(file: StoredFile) {
@@ -106,6 +108,14 @@ export default function ContextManager({ onFilesChanged }: { onFilesChanged?: (f
    </form>
    {progress && <p role="status" className="console-muted mt-3">{progress}</p>}{error && <p role="alert" className="console-error mt-3">{error}</p>}
   </div></section>
-  <section className="card console-card border"><div className="card-body"><h2 className="card-title"><FiFileText aria-hidden="true"/> Context files</h2>{loading ? <p>Loading files…</p> : !files.length ? <p className="console-muted">No PDFs uploaded yet.</p> : <div className="grid gap-4 mt-4">{files.map(file => <article className="console-surface rounded-xl p-4" key={file.id}><h3 className="font-bold">{file.filename}</h3><p className="console-muted">{(file.size_bytes / 1024 / 1024).toFixed(2)} MB · {file.status === 'ready' ? 'Saved in database' : 'Incomplete upload'}</p>{file.status === 'ready' && <><ul className="mt-3">{providers.map(provider => { const item = file.providers.find(entry => entry.provider === provider); const expired = item?.expiresAt && new Date(item.expiresAt).getTime() <= Date.now(); return <li key={provider}><strong>{labels[provider]}</strong>{': '}{item && !expired ? <>Uploaded <span className="console-muted">({item.fileId})</span></> : !availability[provider] ? 'Not configured' : expired ? 'Expired — upload again' : 'Not uploaded'}</li>; })}</ul><button type="button" className="btn console-primary mt-4" disabled={busy || !providers.some(provider => availability[provider])} onClick={() => void syncFile(file.id)}>Upload to configured providers</button><p className="console-muted mt-2">Gemini files expire. Use this button to upload an expired or missing provider copy again.</p></>}<button type="button" className="btn mt-3" disabled={busy} onClick={() => void removeFile(file)}>{file.status === 'ready' ? 'Delete PDF' : 'Remove incomplete upload'}</button></article>)}</div>}</div></section>
+  <section className="card console-card border"><div className="card-body"><h2 className="card-title"><FiFileText aria-hidden="true"/> Context files</h2>{loading ? <p>Loading files…</p> : !files.length ? <p className="console-muted">No PDFs uploaded yet.</p> : <div className="grid gap-4 mt-4">{files.map(file => <article className="console-surface rounded-xl p-4" key={file.id}><h3 className="font-bold">{file.filename}</h3><p className="console-muted">{(file.size_bytes / 1024 / 1024).toFixed(2)} MB · {file.status === 'ready' ? 'Saved in database' : 'Incomplete upload'}</p>{file.status === 'ready' && <ul className="mt-3 space-y-2">{providers.map(provider => {
+    const item = file.providers.find(entry => entry.provider === provider);
+    const expired = Boolean(item?.expiresAt && new Date(item.expiresAt).getTime() <= Date.now());
+    const needsUpload = Boolean(availability[provider] && (!item?.fileId || expired));
+    return <li key={provider} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span><strong>{labels[provider]}</strong>: {!availability[provider] ? 'Not configured' : expired ? 'Expired' : item?.fileId ? <>Uploaded <span className="console-muted break-all">({item.fileId})</span></> : 'Not uploaded'}</span>
+      {needsUpload && <button type="button" className="btn btn-sm console-primary" disabled={busy} onClick={() => void syncFile(file.id, provider)} aria-label={`${expired ? 'Re-upload' : 'Upload'} ${file.filename} to ${labels[provider]}`}>{expired ? 'Upload again' : 'Upload'}</button>}
+    </li>;
+   })}</ul>}<button type="button" className="btn mt-3" disabled={busy} onClick={() => void removeFile(file)}>{file.status === 'ready' ? 'Delete PDF' : 'Remove incomplete upload'}</button></article>)}</div>}</div></section>
  </>;
 }
