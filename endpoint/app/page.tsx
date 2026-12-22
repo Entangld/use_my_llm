@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import { createAuthClient } from "better-auth/react";
-import { FiShield, FiKey } from "react-icons/fi";
+import { FiShield, FiKey, FiFileText, FiCpu, FiActivity } from "react-icons/fi";
+import ContextManager from "./components/ContextManager";
 import { IoMdClose } from "react-icons/io";
 import ConsoleHeader from "./components/ConsoleHeader";
-import type { CatalogModel } from "./components/ModelCatalog";
+import ModelCatalog, { type CatalogModel } from "./components/ModelCatalog";
+import ActivityList from "./components/ActivityList";
 import ModelSelect from "./components/ModelSelect";
 import EndpointCreatedDialog from "./components/EndpointCreatedDialog";
 import EndpointFavicon from "./components/EndpointFavicon";
@@ -21,6 +23,7 @@ type Endpoint = {
   web_search: boolean | null;
   image_provider: 'openai'|'gemini'|null;
   image_model: string|null;
+  file_access: 'none'|'all'|'selected';
 };
 type Provider = "openai" | "ollama" | "anthropic" | "gemini";
 type Settings = {
@@ -169,6 +172,7 @@ function EndpointExecutionEditor({
         Execution model · {endpoint.execution_model || "not configured"}
       </summary>
       <form onSubmit={save} className="grid gap-3 mt-3">
+        <p className="text-sm console-muted">File access: {endpoint.file_access === "all" ? "all context files" : endpoint.file_access === "selected" ? "selected context files" : "disabled"}. Create a new endpoint to change file access.</p>
         <ExecutionFields
           locked
           value={value}
@@ -246,6 +250,7 @@ function EndpointTerms({
 }
 export default function Home() {
   const { data: session, isPending } = client.useSession();
+  const [tab, setTab] = useState<"endpoints" | "guard" | "context" | "models" | "activity">("endpoints");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [domain, setDomain] = useState(""),
@@ -261,6 +266,9 @@ export default function Home() {
     [error, setErrorState] = useState(""),
     [created, setCreated] = useState<{baseUrl:string;apiKey:string}|null>(null),
     [models, setModels] = useState<CatalogModel[]>([]),
+    [contextFiles, setContextFiles] = useState<{id:string;filename:string;status:string}[]>([]),
+    [fileAccess, setFileAccess] = useState<"none"|"all"|"selected">("none"),
+    [selectedFiles, setSelectedFiles] = useState<string[]>([]),
     [endpoints, setEndpoints] = useState<Endpoint[]>([]),
     [settings, setSettings] = useState<Settings>({
       terms: "",
@@ -282,12 +290,13 @@ export default function Home() {
   }
   async function load() {
     try {
-    const [a, c, m] = await Promise.all([
+    const [a, c, m, f] = await Promise.all([
       fetch("/api/endpoints"),
       fetch("/api/settings"),
       fetch("/api/models"),
+      fetch("/api/context"),
     ]);
-    if (!a.ok || !c.ok || !m.ok) {
+    if (!a.ok || !c.ok || !m.ok || !f.ok) {
       setError(
         "This account is not authorized, or the database is unavailable.",
       );
@@ -295,6 +304,7 @@ export default function Home() {
     }
     setEndpoints(await a.json());
     setModels(await m.json());
+    setContextFiles((await f.json()).files);
     const config: Settings = await c.json();
     setSettings(config);
     setConfigured(true);
@@ -323,7 +333,7 @@ export default function Home() {
       const r = await fetch("/api/endpoints", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, confirmRevokeIds }),
+        body: JSON.stringify({ domain, terms: newTerms, ...newExecution, fileAccess, fileIds:fileAccess === "selected" ? selectedFiles : [], confirmRevokeIds }),
       });
       const j = await r.json();
       if (r.status === 409 && Array.isArray(j.confirmRevokeIds)) {
@@ -338,6 +348,8 @@ export default function Home() {
       setCreated({baseUrl:window.location.origin + j.basePath,apiKey:j.apiKey});
       setDomain("");
       setNewTerms("");
+      setFileAccess("none");
+      setSelectedFiles([]);
       await load();
       break;
     }
@@ -440,26 +452,41 @@ export default function Home() {
               {error}
             </div>
           )}
-          {configured && (
-            <section className="card console-card border mb-6" aria-labelledby="provider-status-title">
-              <div className="card-body">
-                <h2 id="provider-status-title" className="card-title">Model provider status</h2>
-                <p className="console-muted">Status checks whether a configuration value is present; it does not verify connectivity or model access.</p>
-                <ul className="provider-status-list">
-                  {([
-                    { name: 'OpenAI', configured: settings.availability.openai, variable: 'OPENAI_API_KEY', supported: true },
-                    { name: 'Anthropic', configured: settings.availability.anthropic, variable: 'ANTHROPIC_API_KEY', supported: true },
-                    { name: 'Gemini', configured: settings.availability.gemini, variable: 'GEMINI_API_KEY', supported: true },
-                  ] as const).map(provider => <li key={provider.name}>
-                    <strong>{provider.name}</strong>
-                    {provider.configured ? <a className="provider-test-button" href={`/models?provider=${provider.name.toLowerCase()}${models.some(m=>m.provider===provider.name.toLowerCase())?'':'&tab=add'}`}>{models.some(m=>m.provider===provider.name.toLowerCase())?'Manage models':'Add models'}</a> : <span className="provider-help"><button type="button" aria-describedby={`help-${provider.name}`} className="provider-help-button">Not configured <span aria-hidden="true">ⓘ</span></button><span className="provider-tooltip" id={`help-${provider.name}`} role="tooltip">Set {provider.variable}.</span></span>}
-                  </li>)}
-                </ul>
-              </div>
-            </section>
-          )}
           {created && <EndpointCreatedDialog baseUrl={created.baseUrl} apiKey={created.apiKey} onClose={()=>setCreated(null)}/>}
-          <div className="grid lg:grid-cols-2 gap-6 mb-6">
+          <div className="console-workspace">
+            <label className="console-mobile-nav">
+              <span>Console section</span>
+              <select className="select select-bordered w-full" value={tab} onChange={event => setTab(event.target.value as typeof tab)} aria-controls={`console-panel-${tab}`}>
+                <option value="endpoints">Endpoints</option>
+                <option value="guard">Guard</option>
+                <option value="context">Context files</option>
+                <option value="models">Models</option>
+                <option value="activity">Activity</option>
+              </select>
+            </label>
+            <div role="tablist" aria-label="Console sections" aria-orientation="vertical" className="console-tabs" onKeyDown={event => {
+              const tabs = ["endpoints", "guard", "context", "models", "activity"] as const;
+              const current = tabs.indexOf(tab);
+              let next = current;
+              if (event.key === "ArrowDown") next = (current + 1) % tabs.length;
+              else if (event.key === "ArrowUp") next = (current + tabs.length - 1) % tabs.length;
+              else if (event.key === "Home") next = 0;
+              else if (event.key === "End") next = tabs.length - 1;
+              else return;
+              event.preventDefault(); setTab(tabs[next]);
+              (event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
+            }}>
+              {([
+                { id: "endpoints", label: "Endpoints", Icon: FiKey },
+                { id: "guard", label: "Guard", Icon: FiShield },
+                { id: "context", label: "Context files", Icon: FiFileText },
+                { id: "models", label: "Models", Icon: FiCpu },
+                { id: "activity", label: "Activity", Icon: FiActivity },
+              ] as const).map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`console-tab-${id}`} aria-selected={tab === id} aria-controls={`console-panel-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon aria-hidden="true" />{label}</button>)}
+            </div>
+            <div className="console-workspace-content">
+              <div role="tabpanel" id="console-panel-endpoints" aria-label="Endpoints" hidden={tab !== "endpoints"} tabIndex={0}>
+          <div className="mb-6">
             <section className="card console-card console-form-panel border h-fit">
               <div className="card-body">
                 <div className="flex items-center gap-2">
@@ -496,6 +523,16 @@ export default function Home() {
                     availability={settings.availability}
                     models={models}
                   />
+                  <fieldset className="border console-border rounded-xl p-4 grid gap-3">
+                    <legend className="font-semibold px-1">Context files</legend>
+                    <label className="flex items-center gap-3"><input type="checkbox" className="console-checkbox" checked={fileAccess !== "none"} onChange={e => setFileAccess(e.target.checked ? "all" : "none")} /> Allow file inputs</label>
+                    <p className="text-sm console-muted">Apps can list and use your uploaded PDFs. They cannot upload files. Choose a model that supports PDF inputs. The guard screens the request text, not the contents of the files.</p>
+                    {fileAccess !== "none" && <>
+                      <label className="flex items-center gap-3"><input type="radio" className="console-radio" name="file-access" checked={fileAccess === "all"} onChange={() => setFileAccess("all")} /> All files, including future uploads</label>
+                      <label className="flex items-center gap-3"><input type="radio" className="console-radio" name="file-access" checked={fileAccess === "selected"} onChange={() => setFileAccess("selected")} /> Only selected files</label>
+                      {fileAccess === "selected" && <div className="grid gap-2 pl-6">{contextFiles.filter(f => f.status === "ready").map(f => <label key={f.id} className="flex items-center gap-3"><input type="checkbox" className="console-checkbox" checked={selectedFiles.includes(f.id)} onChange={e => setSelectedFiles(e.target.checked ? [...selectedFiles, f.id] : selectedFiles.filter(id => id !== f.id))} />{f.filename}</label>)}{!contextFiles.some(f => f.status === "ready") && <p className="text-sm console-muted">No PDFs are ready. Add files in the Context files tab first.</p>}</div>}
+                    </>}
+                  </fieldset>
                   <button
                     className="btn console-primary"
                     disabled={!configured}
@@ -505,38 +542,7 @@ export default function Home() {
                 </form>
               </div>
             </section>
-            <section
-              className="card console-card console-form-panel border h-fit"
-              aria-labelledby="settings-title"
-            >
-              <div className="card-body">
-                <div className="flex items-center gap-2">
-                  <FiShield size={24} />
-                  <h2 id="settings-title" className="card-title">
-                    Guard settings
-                  </h2>
-                </div>
-                <p className="console-muted">
-                  The guard screens each request against that endpoint’s usage
-                  terms before it reaches the execution model. If the prompt
-                  violates the terms the API key is immediately revoked allowing
-                  for no further requests
-                </p>
-                <form onSubmit={saveSettings} className="grid gap-4 mt-3">
-                  <ModelSelect label="Guard model" models={models} availability={settings.availability} provider={settings.guardProvider} model={settings.guardModel} onChange={entry=>setSettings({...settings,guardProvider:entry.provider as Provider,guardModel:entry.model})}/>
-                  <div>
-                    <button className="btn console-primary">
-                      Save settings
-                    </button>
-                    {saved && (
-                      <span className="ml-3 console-accent" role="status">
-                        {saved}
-                      </span>
-                    )}
-                  </div>
-                </form>
-              </div>
-            </section>
+
           </div>
           <section className="card console-card border mb-6">
             <div className="card-body">
@@ -572,9 +578,79 @@ export default function Home() {
               ))}
             </div>
           </section>
-          <a className="btn console-primary" href="/activity">
-            View request activity
-          </a>
+              </div>
+              <div role="tabpanel" id="console-panel-guard" aria-label="Guard" hidden={tab !== "guard"} tabIndex={0}>
+            <section
+              className="card console-card console-form-panel border h-fit"
+              aria-labelledby="settings-title"
+            >
+              <div className="card-body">
+                <div className="flex items-center gap-2">
+                  <FiShield size={24} />
+                  <h2 id="settings-title" className="card-title">
+                    Guard settings
+                  </h2>
+                </div>
+                <p className="console-muted">
+                  The guard screens each request against that endpoint’s usage
+                  terms before it reaches the execution model. If the prompt
+                  violates the terms the API key is immediately revoked allowing
+                  for no further requests
+                </p>
+                <form onSubmit={saveSettings} className="grid gap-4 mt-3">
+                  <ModelSelect label="Guard model" models={models} availability={settings.availability} provider={settings.guardProvider} model={settings.guardModel} onChange={entry=>setSettings({...settings,guardProvider:entry.provider as Provider,guardModel:entry.model})}/>
+                  <div>
+                    <button className="btn console-primary">
+                      Save settings
+                    </button>
+                    {saved && (
+                      <span className="ml-3 console-accent" role="status">
+                        {saved}
+                      </span>
+                    )}
+                  </div>
+                </form>
+              </div>
+            </section>
+              </div>
+              <div role="tabpanel" id="console-panel-context" aria-label="Context files" hidden={tab !== "context"} tabIndex={0}>
+                <ContextManager onFilesChanged={files => {
+                  setContextFiles(files);
+                  const ready = new Set(files.filter(file => file.status === "ready").map(file => file.id));
+                  setSelectedFiles(current => current.filter(id => ready.has(id)));
+                }} />
+              </div>
+              <div role="tabpanel" id="console-panel-models" aria-label="Models" hidden={tab !== "models"} tabIndex={0}>
+                <div className="mb-6"><h2 className="text-2xl font-bold">Models</h2><p className="console-muted mt-2">Add, test and manage pricing for models from your configured providers.</p></div>
+          {configured && (
+            <section className="card console-card border mb-6" aria-labelledby="provider-status-title">
+              <div className="card-body">
+                <h2 id="provider-status-title" className="card-title">Model provider status</h2>
+                <p className="console-muted">Status checks whether a configuration value is present; it does not verify connectivity or model access.</p>
+                <ul className="provider-status-list">
+                  {([
+                    { name: 'OpenAI', configured: settings.availability.openai, variable: 'OPENAI_API_KEY', supported: true },
+                    { name: 'Anthropic', configured: settings.availability.anthropic, variable: 'ANTHROPIC_API_KEY', supported: true },
+                    { name: 'Gemini', configured: settings.availability.gemini, variable: 'GEMINI_API_KEY', supported: true },
+                  ] as const).map(provider => <li key={provider.name}>
+                    <strong>{provider.name}</strong>
+                    {provider.configured ? <span className="console-success font-semibold">Active</span> : <span className="provider-help"><button type="button" aria-describedby={`help-${provider.name}`} className="provider-help-button">Not configured <span aria-hidden="true">ⓘ</span></button><span className="provider-tooltip" id={`help-${provider.name}`} role="tooltip">Set {provider.variable}.</span></span>}
+                  </li>)}
+                </ul>
+              </div>
+            </section>
+          )}
+                {configured ? <ModelCatalog models={models} availability={settings.availability} onChanged={async () => {
+                  const response = await fetch("/api/models", { cache: "no-store" });
+                  if (!response.ok) throw new Error("Could not refresh models.");
+                  setModels(await response.json());
+                }} /> : <p>Loading models…</p>}
+              </div>
+              <div role="tabpanel" id="console-panel-activity" aria-label="Activity" hidden={tab !== "activity"} tabIndex={0}>
+                <ActivityList active={tab === "activity"} />
+              </div>
+            </div>
+          </div>
         </>
       )}
     </main>

@@ -12,6 +12,8 @@ const migrations = [
   'migrate-model-catalog.mjs',
   'migrate-image-generation.mjs',
   'migrate-log-index.mjs',
+  'migrate-context.mjs',
+  'migrate-context-access.mjs',
 ];
 const directory = fileURLToPath(new URL('.', import.meta.url));
 

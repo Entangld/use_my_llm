@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { getMigrations } from 'better-auth/db/migration';
+import { readFile } from 'node:fs/promises';
 const pool = new pg.Pool({connectionString:process.env.DATABASE_URL});
 if (!process.env.DATABASE_URL) throw Error('DATABASE_URL is required');
 const migration = await getMigrations({database:pool, emailAndPassword:{enabled:true,disableSignUp:true}, secret:process.env.BETTER_AUTH_SECRET, baseURL:process.env.BETTER_AUTH_URL});
@@ -33,5 +34,7 @@ ALTER TABLE uml_endpoints ADD COLUMN IF NOT EXISTS image_provider text;
 ALTER TABLE uml_endpoints ADD COLUMN IF NOT EXISTS image_model text;
 CREATE INDEX IF NOT EXISTS uml_logs_created_at_idx ON uml_logs(created_at DESC);
 `);
+await pool.query(await readFile(new URL('./context-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./context-access-schema.sql', import.meta.url), 'utf8'));
 await pool.end();
 console.log('Better Auth and application tables initialized.');
