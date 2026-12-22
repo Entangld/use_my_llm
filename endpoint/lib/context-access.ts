@@ -17,6 +17,10 @@ export async function accessibleFiles(endpointId:string, access:string, ids?:str
  const {rows}=await pool.query(`SELECT f.id,f.filename,f.size_bytes,f.created_at FROM uml_context_files f WHERE f.status='ready' AND ($2='all' OR EXISTS(SELECT 1 FROM uml_endpoint_context_files ef WHERE ef.endpoint_id=$1 AND ef.file_id=f.id)) AND ($3::uuid[] IS NULL OR f.id=ANY($3::uuid[])) ORDER BY f.created_at DESC,f.id`,[endpointId,access,ids??null]);
  return rows;
 }
+export async function readyFiles(ids:string[]) {
+ const {rows}=await pool.query("SELECT id,size_bytes FROM uml_context_files WHERE status='ready' AND id=ANY($1::uuid[])",[ids]);
+ return rows;
+}
 export async function providerFile(id:string, provider:ContextProvider) {
  const client=await pool.connect();let locked=false;
  try {

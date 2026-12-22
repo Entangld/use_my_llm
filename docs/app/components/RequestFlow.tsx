@@ -28,8 +28,7 @@ const steps = [
   },
   {
     label: "Execution model",
-    description:
-      "Processes an allowed request and returns a response to the app.",
+    description: "Performs the task and returns a response when the guard permits it.",
     Icon: RiAiGenerate2Line,
   },
 ];
@@ -51,7 +50,7 @@ const definitions = [
   },
   {
     label: "The execution model",
-    description: "The model that performs the app's AI task after a request passes the guard. You choose it separately for each endpoint.",
+    description: "The model that performs the app's AI task. Text execution runs alongside the guard; its response is withheld until approved. You choose it separately for each endpoint.",
     Icon: RiAiGenerate2Line,
   },
 ];
@@ -100,7 +99,8 @@ export default function RequestFlow() {
         </h3>
         <p className="request-flow-intro">
           Once connected, the app sends requests to your endpoint. The guard
-          checks each request before it reaches the execution model.
+          checks each request against the terms, and the execution model performs
+          the task. The app receives the result only when the request is permitted.
         </p>
         <ol className="request-flow-steps">
           {steps.map(({ label, description, Icon }, index) => (
@@ -134,9 +134,22 @@ export default function RequestFlow() {
             </li>
           ))}
         </ol>
-        <p className="request-flow-footer">
-          Requests and their outcomes are recorded in your activity log.
-        </p>
+        <aside className="request-flow-note">
+          <strong>Note</strong>
+          <p>For text requests, the guard and execution models run in parallel.
+          The response is withheld if the guard does not allow the request.</p>
+        </aside>
+        <h3 className="request-flow-phase">03 / Review activity</h3>
+        <article className="request-flow-activity">
+          <div>
+            <span className="request-flow-icon"><FiList aria-hidden="true" /></span>
+            <h4>See what happened</h4>
+            <p>Open an activity entry to review the request, guard verdict, outcome,
+            models, and terms version. The example shows a request that violated
+            the terms and caused its key to be revoked.</p>
+          </div>
+          <Screenshot name="activity" alt="Expanded activity entry showing the request, guard verdict, and failed outcome" />
+        </article>
         <div className="request-flow-details">
           <article className="request-flow-detail">
             <div>
@@ -170,9 +183,8 @@ export default function RequestFlow() {
               <h3>Let a guard check the rules.</h3>
               <p>
                 Choose a guard model for your endpoint service. It checks each
-                request against that app’s terms before the execution model is
-                called. When the guard determines a violation of terms it blocks
-                the request and revokes that endpoint’s key.
+                request against that app’s terms. If the guard finds a violation,
+                the endpoint withholds the response and revokes the key.
               </p>
               <p>
                 The guard is an AI model and can make mistakes. Check your
@@ -203,28 +215,6 @@ export default function RequestFlow() {
             <Screenshot
               name="endpoints"
               alt="Endpoints list showing active and revoked app keys, settings, and a revoke button"
-            />
-          </article>
-          <article className="request-flow-detail">
-            <div>
-              <span className="request-flow-detail-number">
-                04 / REVIEW ACTIVITY
-              </span>
-              <h3>See what happened.</h3>
-              <p>
-                Open an activity entry to inspect the request, guard verdict,
-                outcome, models, and terms version. In this example, a request
-                outside the app’s cat-related terms was blocked and its key
-                revoked.
-              </p>
-              <p>
-                Requests are stored in your database and sent to the configured
-                guard provider. Protect access to your console and database.
-              </p>
-            </div>
-            <Screenshot
-              name="activity"
-              alt="Expanded activity entry showing a terms violation, the failed outcome, and the request"
             />
           </article>
         </div>

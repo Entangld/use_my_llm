@@ -98,6 +98,12 @@ input {
 .request-flow-allowed { display: flex; align-items: center; gap: 5px; margin-top: 12px; color: #236940; font-size: .78rem; font-weight: 700; }
 .request-flow-blocked { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid #a03931; border-radius: 4px; color: #882f29; background: #fde8e7; font-size: .8rem; line-height: 1.45; }
 .request-flow-footer { margin: 22px 0 0; font-size: .9rem; }
+.request-flow-note { display: flex; align-items: flex-start; gap: 12px; margin-top: 22px; padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid #fdd002; border-radius: 8px; background: #fff; font-size: .9rem; line-height: 1.55; }
+.request-flow-note strong { color: var(--ink); }
+.request-flow-note p { margin: 0; color: var(--muted); }
+.request-flow-activity { display: grid; grid-template-columns: minmax(0, .65fr) minmax(0, 1.35fr); align-items: center; gap: 24px; margin-top: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.request-flow-activity h4 { margin: 14px 0 8px; font-size: 1.1rem; }
+.request-flow-activity p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.55; }
 .request-flow-phase { margin: 36px 0 0; font-size: 1rem; font-weight: 700; letter-spacing: .03em; }
 .request-flow-definitions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 24px 0 0; }
 .request-flow-definition { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
@@ -117,11 +123,12 @@ input {
     .request-flow-arrow { top: -23px; left: 20px; }
     .request-flow-arrow-wide { display: none; }
     .request-flow-arrow-narrow { display: block; }
+    .request-flow-activity { grid-template-columns: minmax(0, 1fr); }
     .request-flow-detail { grid-template-columns: minmax(0, 1fr); padding: 32px 0; }
     .request-flow-definitions { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-color-scheme: dark) {
-    .request-flow-card { background: #171717; }
+    .request-flow-card, .request-flow-note, .request-flow-activity { background: #171717; }
     .request-flow-definition { background: #171717; }
     .request-flow-allowed { color: #a9e6b8; }
     .request-flow-blocked { color: #ffc1b6; background: #51231f; border-color: #df7770; }

@@ -551,7 +551,7 @@ export default function Home() {
                   <fieldset className="border console-border rounded-xl p-4 grid gap-3">
                     <legend className="font-semibold px-1">Context files</legend>
                     <label className="flex items-center gap-3"><input type="checkbox" className="console-checkbox" checked={fileAccess !== "none"} onChange={e => setFileAccess(e.target.checked ? "all" : "none")} /> Allow file inputs</label>
-                    <p className="text-sm console-muted">Apps can list and use your uploaded PDFs. They cannot upload files. Choose a model that supports PDF inputs. The guard screens the request text, not the contents of the files.</p>
+                    <p className="text-sm console-muted">Apps can list and use the PDFs you select. The provider may receive a file even if access is denied. Apps cannot upload files. Choose a model that supports PDFs. The guard screens the request text, not the file contents.</p>
                     {fileAccess !== "none" && <>
                       <label className="flex items-center gap-3"><input type="radio" className="console-radio" name="file-access" checked={fileAccess === "all"} onChange={() => setFileAccess("all")} /> All files, including future uploads</label>
                       <label className="flex items-center gap-3"><input type="radio" className="console-radio" name="file-access" checked={fileAccess === "selected"} onChange={() => setFileAccess("selected")} /> Only selected files</label>
@@ -617,10 +617,9 @@ export default function Home() {
                   </h2>
                 </div>
                 <p className="console-muted">
-                  The guard screens each request against that endpoint’s usage
-                  terms before it reaches the execution model. If the prompt
-                  violates the terms the API key is immediately revoked allowing
-                  for no further requests
+                  The guard checks each request against the endpoint’s usage terms.
+                  If it finds a violation, the response is withheld and the endpoint’s
+                  API key is revoked.
                 </p>
                 <form onSubmit={saveSettings} className="grid gap-4 mt-3">
                   <ModelSelect label="Guard model" models={models} availability={settings.availability} provider={settings.guardProvider} model={settings.guardModel} onChange={entry=>setSettings({...settings,guardProvider:entry.provider as Provider,guardModel:entry.model})}/>

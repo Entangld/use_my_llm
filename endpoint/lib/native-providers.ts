@@ -1,7 +1,7 @@
 import type { Provider } from './providers';
 
 type NativeProvider = Extract<Provider, 'anthropic' | 'gemini'>;
-type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null}>; schema?: unknown; json?: boolean; webSearch?: boolean; timeout: number };
+type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null}>; schema?: unknown; json?: boolean; webSearch?: boolean; timeout: number; signal?: AbortSignal };
 export class NativeProviderError extends Error { constructor(public status: number, public providerStatus?: string, public requestId?: string, public providerMessage?: string) { super('Provider request failed'); } }
 // Return only recognized diagnostic categories to callers. Provider messages may
 // contain private model details, credentials, or user data.
@@ -11,14 +11,14 @@ export function publicProviderDiagnostic(message?:string) {
  return null;
 }
 export async function nativeGenerate(options: Options) {
- const {provider,model,system,input,fileParts,schema,json,webSearch,timeout}=options;
+ const {provider,model,system,input,fileParts,schema,json,webSearch,timeout,signal}=options;
  const anthropic=provider==='anthropic';
  const target=anthropic?'https://api.anthropic.com/v1/messages':`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
  const headers:Record<string,string>=anthropic?{'Content-Type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY || '','anthropic-version':'2023-06-01'}:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY || ''};
  if(anthropic && fileParts?.some(part=>'fileId' in part))headers['anthropic-beta']='files-api-2025-04-14';
  const nativeParts=fileParts?.map(part=>'text' in part?(anthropic?{type:'text',text:part.text}:{text:part.text}):(anthropic?{type:'document',source:{type:'file',file_id:part.fileId}}:{fileData:{mimeType:'application/pdf',fileUri:part.uri}}));
  const body=anthropic?{model,max_tokens:4096,...(system?{system}:{}),messages:[{role:'user',content:nativeParts ?? input}],...(schema?{output_config:{format:{type:'json_schema',schema}}}:{}),...(webSearch?{tools:[{type:'web_search_20250305',name:'web_search'}]}:{})}:{contents:[{role:'user',parts:nativeParts ?? [{text:input}]}],...(system?{systemInstruction:{parts:[{text:system}]}}:{}),...((schema||json)?{generationConfig:{responseMimeType:'application/json',...(schema?{responseJsonSchema:schema}:{})}}:{}),...(webSearch?{tools:[{google_search:{}}]}:{})};
- const response=await fetch(target,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(timeout),redirect:'error'});
+ const response=await fetch(target,{method:'POST',headers,body:JSON.stringify(body),signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),redirect:'error'});
  if(!response.ok){
   let providerStatus:string|undefined;
   let providerMessage:string|undefined;
