@@ -60,7 +60,7 @@ export function imageMime(image:string) {
  if(bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP')return 'image/webp';
  return null;
 }
-export async function generateImage(provider:'openai'|'gemini',model:string,prompt:string) {
+export async function generateImage(provider:'openai'|'gemini',model:string,prompt:string,onUsage?:(raw:unknown)=>Promise<void>) {
  const openai=provider==='openai';
  const response=await fetch(openai?'https://api.openai.com/v1/images/generations':`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
   method:'POST',headers:openai?{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY||''},
@@ -71,6 +71,7 @@ export async function generateImage(provider:'openai'|'gemini',model:string,prom
   throw new ImageProviderError(`Image provider returned HTTP ${response.status}${detail}`);
  }
  let data;try{data=await response.json()}catch(error){if(error instanceof SyntaxError)throw new ImageProviderError('Image provider returned invalid JSON');throw error}
+ if(onUsage)await onUsage(data);
  if(!data||typeof data!=='object')throw new ImageProviderError('Image provider returned an invalid response');
  const parts=data.candidates?.[0]?.content?.parts;
  const image=openai?data.data?.[0]?.b64_json:Array.isArray(parts)?parts.find((part:{inlineData?:{mimeType?:unknown}}|null)=>typeof part?.inlineData?.mimeType==='string'&&part.inlineData.mimeType.startsWith('image/'))?.inlineData?.data:undefined;

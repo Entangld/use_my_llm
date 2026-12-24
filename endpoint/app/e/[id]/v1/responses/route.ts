@@ -6,6 +6,7 @@ import { getSettings } from '../../../../../lib/settings';
 import { createLog, updateLog, finishLog as finishActivity, screen, providerFailure, ProviderFailure } from '../../../../../lib/screening';
 import { available, ollamaChatUrl } from '../../../../../lib/providers';
 import { nativeGenerate, NativeProviderError, publicProviderDiagnostic } from '../../../../../lib/native-providers';
+import { withTrackedUsage } from '../../../../../lib/cost-tracking';
 type Context={params:Promise<{id:string}>};
 export const maxDuration=300;
 const fail=(message:string,status:number,headers:HeadersInit={})=>Response.json({error:{message,type:status===401?'authentication_error':'invalid_request_error'}},{status,headers});
@@ -85,14 +86,16 @@ export async function POST(req:Request,{params}:Context){
   },error=>{controller.abort();trace('file_access_check_failed');return {ok:false as const,error};});
   const guardTask=(async()=>{
    if(available(settings.guardProvider))await pool.query('UPDATE uml_logs SET guard_model=$2, guard_provider=$3 WHERE id=$1',[logId,settings.guardModel,settings.guardProvider]);
-   return screen(body,settings);
+   return screen(body,settings,logId);
   })().then(verdict=>{trace('guard_completed',{verdict:verdict.verdict});if(verdict.verdict==='violation')controller.abort();return {ok:true as const,verdict};},error=>{controller.abort();return {ok:false as const,error};});
   const executionTask=(async()=>{
    await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
    signal.throwIfAborted();
+   return withTrackedUsage({provider:settings.executionProvider,model,operation:'responses',logId,search:!!tools && choice!=='none'},async record=>{
+   signal.throwIfAborted();
    trace('provider_request_started');
    if(settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') {
-    const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:refs.get(part.file_id)!.fileId,uri:refs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:!!tools && choice!=='none',timeout:300000,signal});
+    const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:refs.get(part.file_id)!.fileId,uri:refs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:!!tools && choice!=='none',timeout:300000,signal,onUsage:record});
     trace('provider_response_received');return {kind:'native' as const,result};
    }
    const openai=settings.executionProvider==='openai';
@@ -101,7 +104,8 @@ export async function POST(req:Request,{params}:Context){
    const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(upstream),redirect:'error',signal});
    trace('provider_headers_received',{http_status:r.status});
    if(!r.ok)throw new ProviderFailure(providerFailure('Execution',r.status,r.headers.get('x-request-id')));
-   const result=await r.json();trace('provider_response_received');return {kind:openai?'openai' as const:'ollama' as const,result};
+   const result=await r.json();await record(result);trace('provider_response_received');return {kind:openai?'openai' as const:'ollama' as const,result};
+   });
   })().then(value=>({ok:true as const,value}),error=>({ok:false as const,error}));
   try {
    const checked=await guardTask;stage='guard_decision';

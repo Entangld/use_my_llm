@@ -2,6 +2,7 @@ import { isAdmin } from '../../../lib/auth';
 import { available, ollamaChatUrl, type Provider } from '../../../lib/providers';
 import { nativeGenerate, NativeProviderError } from '../../../lib/native-providers';
 import { generateImage, imageMime } from '../../../lib/image-generation';
+import { withTrackedUsage } from '../../../lib/cost-tracking';
 
 export const maxDuration = 60;
 const schema = { type:'object', properties:{ answer:{type:'string'}, source_url:{type:'string'} }, required:['answer','source_url'], additionalProperties:false };
@@ -13,10 +14,11 @@ export async function POST(req:Request) {
  let body:Record<string,unknown>;
  try { const parsed=await req.json(); if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)) throw Error(); body=parsed; } catch {return Response.json({error:'Expected a JSON object'},{status:400});}
  const {provider,model,structuredOutputs,webSearch,prompt}=body;
+ const operation=body.usagePurpose==='price_lookup'?'price_lookup':body.usagePurpose==='model_validation'?'model_validation':'model_test';
  if(body.kind==='image') {
   if(!['openai','gemini'].includes(provider as string)||typeof model!=='string'||!model.trim()||model.length>200||/[\r\n\0]/.test(model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>10000)return Response.json({error:'Choose an image provider, model and prompt.'},{status:400});
   if(!available(provider as Provider))return Response.json({error:'This provider is not configured.'},{status:400});
-  try {const image=await generateImage(provider as 'openai'|'gemini',model.trim(),prompt);return Response.json({passed:true,detail:'The model returned an image.',image,mimeType:imageMime(image)})}catch{return Response.json({error:'The image model test failed. Check the model and provider configuration.'},{status:502})}
+  try {const image=await withTrackedUsage({provider:provider as string,model:model.trim(),operation,kind:'image'},record=>generateImage(provider as 'openai'|'gemini',model.trim(),prompt,record));return Response.json({passed:true,detail:'The model returned an image.',image,mimeType:imageMime(image)})}catch{return Response.json({error:'The image model test failed. Check the model and provider configuration.'},{status:502})}
  }
  if(!['openai','ollama','anthropic','gemini'].includes(provider as string) || typeof model!=='string' || !model.trim() || model.length>200 || /[\r\n\0]/.test(model) || typeof structuredOutputs!=='boolean' || typeof webSearch!=='boolean') return Response.json({error:'Choose a provider, model and test options.'},{status:400});
  if(!available(provider as Provider))return Response.json({error:'This provider is not configured.'},{status:400});
@@ -26,17 +28,16 @@ export async function POST(req:Request) {
  try {
   let output='',links:string[]=[];
   if(provider==='anthropic'||provider==='gemini') {
-   const result=await nativeGenerate({provider,model:model.trim(),input:prompt,schema:structuredOutputs?selectedSchema:undefined,webSearch,timeout:50000});
+   const result=await withTrackedUsage({provider,model:model.trim(),operation,search:webSearch},record=>nativeGenerate({provider,model:model.trim(),input:prompt,schema:structuredOutputs?selectedSchema:undefined,webSearch,timeout:50000,onUsage:record}));
    output=result.text;links=result.annotations.map(a=>a.url);
   } else {
    const openai=provider==='openai';
    const payload=openai?{model:model.trim(),input:prompt,store:false,...(webSearch?{tools:[{type:'web_search'}]}:{}),...(structuredOutputs?{text:{format:{type:'json_schema',name:'model_test',strict:true,schema:selectedSchema}}}:{})}:{model:model.trim(),stream:false,messages:[{role:'user',content:prompt}],...(structuredOutputs?{format:selectedSchema}:{})};
-   const response=await fetch(openai?'https://api.openai.com/v1/responses':ollamaChatUrl(),{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(50000)});
+   const {response,data}=await withTrackedUsage({provider:provider as string,model:model.trim(),operation,search:webSearch},async record=>{const response=await fetch(openai?'https://api.openai.com/v1/responses':ollamaChatUrl(),{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(50000)});const data=response.ok?await response.json():null;if(data)await record(data);return {response,data};});
    if(!response.ok){
     const message=!openai && response.status===404?'Ollama returned HTTP 404. Check that the model is installed and OLLAMA_BASE_URL points to the Ollama server.':!openai && (response.status===401||response.status===403)?`Ollama returned HTTP ${response.status}. Check access to the server.`:!openai?`Ollama returned HTTP ${response.status}. Check the model name and server configuration.`:`Provider returned HTTP ${response.status}. Check the model and selected capabilities.`;
     return Response.json({error:message},{status:502});
    }
-   const data=await response.json();
    if(openai){if(data.status!=='completed'||!Array.isArray(data.output))throw Error('Incomplete response');const parts=data.output.flatMap((item:{type:string,content?:Array<{type:string,text?:string,annotations?:Array<{url?:string}>}>})=>item.type==='message'?(item.content||[]).filter(p=>p.type==='output_text'):[]);output=parts.map((p:{text?:string})=>p.text||'').join('');links=parts.flatMap((p:{annotations?:Array<{url?:string}>})=>(p.annotations||[]).map(a=>a.url).filter(Boolean));}
    else {if(data.done!==true||typeof data.message?.content!=='string')throw Error('Incomplete response');output=data.message.content;}
   }

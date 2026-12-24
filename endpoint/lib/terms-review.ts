@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Settings } from './settings';
 import { available, ollamaChatUrl } from './providers';
 import { nativeGenerate } from './native-providers';
+import { withTrackedUsage } from './cost-tracking';
 
 type Guard = Pick<Settings,'guardProvider'|'guardModel'>;
 type Review = { clear: boolean; ambiguities: string[] };
@@ -9,19 +10,21 @@ const instruction = 'Review the proposed usage terms for an AI endpoint. Decide 
 const schema={type:'object',properties:{clear:{type:'boolean'},ambiguities:{type:'array',items:{type:'string'}}},required:['clear','ambiguities'],additionalProperties:false};
 export async function reviewTerms(terms:string, guard:Guard):Promise<Review> {
  if(!available(guard.guardProvider)||!guard.guardModel)throw new Error('Guard is not configured');
+ return withTrackedUsage({provider:guard.guardProvider,model:guard.guardModel,operation:'terms_review'},async record=>{
  let data:unknown;
  if(guard.guardProvider==='anthropic'||guard.guardProvider==='gemini') {
-  const result=await nativeGenerate({provider:guard.guardProvider,model:guard.guardModel,system:instruction,input:JSON.stringify({terms}),schema,timeout:30000});
+  const result=await nativeGenerate({provider:guard.guardProvider,model:guard.guardModel,system:instruction,input:JSON.stringify({terms}),schema,timeout:30000,onUsage:record});
   data=JSON.parse(result.text);
  } else {
   const openai=guard.guardProvider==='openai';
   const response=await fetch(openai?'https://api.openai.com/v1/chat/completions':ollamaChatUrl(),{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(openai?{model:guard.guardModel,response_format:{type:'json_object'},messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify({terms})}]}:{model:guard.guardModel,format:'json',stream:false,messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify({terms})}]}),signal:AbortSignal.timeout(30000),redirect:'error'});
   if(!response.ok)throw new Error('Guard review failed');
-  const result=await response.json();data=JSON.parse(openai?result.choices[0].message.content:result.message.content);
+  const result=await response.json();await record(result);data=JSON.parse(openai?result.choices[0].message.content:result.message.content);
  }
  const value=data as Partial<Review>|null;
  if(!value || typeof value.clear!=='boolean' || !Array.isArray(value.ambiguities) || value.ambiguities.length>10 || value.ambiguities.some(item=>typeof item!=='string'||!item.trim()||item.length>1000) || (value.clear && value.ambiguities.length!==0) || (!value.clear && value.ambiguities.length===0))throw new Error('Invalid guard review');
  return {clear:value.clear,ambiguities:value.ambiguities};
+ });
 }
 function signature(payload:string) {const secret=process.env.BETTER_AUTH_SECRET;if(!secret)throw new Error('Review signing secret is not configured');return createHmac('sha256',secret).update(payload).digest('base64url')}
 function fingerprint(terms:string,guard:Guard) {return createHash('sha256').update(JSON.stringify([terms,guard.guardProvider,guard.guardModel])).digest('hex')}

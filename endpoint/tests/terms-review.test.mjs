@@ -6,7 +6,7 @@ import ts from 'typescript';
 const require=createRequire(import.meta.url);
 const source=ts.transpileModule(readFileSync(new URL('../lib/terms-review.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const api={};
-new Function('exports','require',source)(api,name=>name==='./providers'?{available:()=>true,ollamaChatUrl:()=>''}:name==='./native-providers'?{}:require(name));
+new Function('exports','require',source)(api,name=>name==='./providers'?{available:()=>true,ollamaChatUrl:()=>''}:name==='./native-providers'?{}:name==='./cost-tracking'?{withTrackedUsage:async(_context,run)=>run(async()=>{})}:require(name));
 const guard={guardProvider:'openai',guardModel:'guard'};
 test('review tokens are bound to exact terms and guard model and cannot be modified',()=>{
  const old=process.env.BETTER_AUTH_SECRET;process.env.BETTER_AUTH_SECRET='test-secret';

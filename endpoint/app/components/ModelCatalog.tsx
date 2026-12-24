@@ -3,8 +3,11 @@ import { useEffect, useState } from "react";
 import ModelTestDialog from "./ModelTestDialog";
 import { compareModelPrices } from "../../lib/model-pricing";
 import PriceBadge from "./PriceBadge";
+import { cacheWriteFields } from "../../lib/cache-pricing-fields";
 import { RiAiGenerate } from "react-icons/ri";
-import { FiCheckCircle } from "react-icons/fi";
+import { FiCheckCircle, FiRefreshCw } from "react-icons/fi";
+import ModelExtraPricing, { emptyExtra, extraPayload, type ExtraPricing } from "./ModelExtraPricing";
+import CachePricing, { emptyCachePricing, cachePricingPayload, type CachePricingValues } from "./CachePricing";
 
 export type CatalogModel = {
   provider: string;
@@ -12,6 +15,17 @@ export type CatalogModel = {
   kind: "text" | "image";
   inputPrice: number;
   outputPrice: number;
+  cacheReadPrice: number|null;
+  cacheWrite5mPrice: number|null;
+  cacheWrite1hPrice: number|null;
+  cacheWrite30mPrice: number|null;
+  cacheWrite12hPrice: number|null;
+  reasoningSupported: boolean|null;
+  reasoningPricing: 'output'|'separate'|null;
+  reasoningPrice: number|null;
+  webSearchSupported: boolean|null;
+  webSearchPrice: number|null;
+  webSearchUnit: 'calls'|'queries'|null;
 };
 type Provider = "openai" | "anthropic" | "gemini";
 const names: Record<Provider, string> = {
@@ -19,6 +33,19 @@ const names: Record<Provider, string> = {
   anthropic: "Anthropic",
   gemini: "Gemini",
 };
+function ModelPriceDetails({entry}:{entry:CatalogModel}) {
+  const tokenRate=(price:number|null|undefined)=>price == null ? 'Unknown' : `$${price} / million tokens`;
+  const rows:[string,string][]=[['Input',tokenRate(entry.inputPrice)],['Output',tokenRate(entry.outputPrice)],['Cached input',tokenRate(entry.cacheReadPrice)]];
+  for(const field of cacheWriteFields(entry.provider))rows.push([field.label,tokenRate(entry[field.key])]);
+  if(entry.kind==='text') {
+    const reasoning=entry.reasoningSupported == null ? 'Unknown' : !entry.reasoningSupported ? 'Not supported' : entry.reasoningPricing==='output' ? 'Included in output pricing' : entry.reasoningPricing==='separate' && entry.reasoningPrice != null ? tokenRate(entry.reasoningPrice) : 'Supported; price unknown';
+    const search=entry.webSearchSupported == null ? 'Unknown' : !entry.webSearchSupported ? 'Not supported' : entry.webSearchPrice != null && entry.webSearchUnit ? `$${entry.webSearchPrice} / 1,000 ${entry.webSearchUnit}` : 'Supported; price unknown';
+    rows.push(['Reasoning',reasoning],['Web search',search]);
+  }
+  return <details className="model-price-details"><summary>Input ${entry.inputPrice} · Output ${entry.outputPrice} per million tokens</summary>
+    <table className="model-price-table"><caption className="sr-only">Pricing details for {entry.model}</caption><tbody>{rows.map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table>
+  </details>;
+}
 export default function ModelCatalog({
   models,
   availability,
@@ -42,6 +69,10 @@ export default function ModelCatalog({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [pricing, setPricing] = useState("");
+  const [cache, setCache] = useState<CachePricingValues>(emptyCachePricing);
+  const [editCache, setEditCache] = useState<CachePricingValues>(emptyCachePricing);
+  const [extra, setExtra] = useState<ExtraPricing>(emptyExtra);
+  const [editExtra, setEditExtra] = useState<ExtraPricing>(emptyExtra);
   const [testEntry, setTestEntry] = useState<CatalogModel | null>(null);
   const [tab,setTab]=useState<'available'|'add'>(initialTab);
   const [testImage, setTestImage] = useState<{
@@ -107,43 +138,41 @@ export default function ModelCatalog({
       setBusy(false);
     }
   }
-  async function lookup() {
-    setBusy(true);
-    setMessage("");
-    setPricing("");
+  async function lookup(entry?: CatalogModel) {
+    setBusy(true); setMessage(""); setPricing("");
+    const targetProvider = (entry?.provider || provider) as Provider;
+    const targetModel = entry?.model || model;
+    const targetKind = entry?.kind || kind;
+    const lookupModel = targetKind === "text" ? {provider:targetProvider,model:targetModel} : models.find(m=>m.kind==='text' && availability[m.provider]);
     try {
+      if (!lookupModel) throw Error("Add a text model that supports web search to look up image pricing.");
       const result = await requestTest({
-        provider,
-        model,
-        structuredOutputs: true,
-        webSearch: true,
-        prompt: `Search the web for current standard API pricing for ${names[provider]} model ${model}. Use the provider's official pricing page. In the JSON answer field put a JSON-encoded object with numeric input_price and output_price in US dollars per million tokens, and source_url in the source_url field. Do not guess if unavailable.`,
+        provider:lookupModel.provider, model:lookupModel.model,
+        structuredOutputs:true, webSearch:true, usagePurpose:'price_lookup',
+        prompt:`Search the official provider documentation for the current standard API prices and capabilities of ${names[targetProvider]} model ${targetModel} (model type: ${targetKind}). Use only pricing effective today, not announced future rates. If the provider charges separately for cache writes, report the matching cache write rate even when the provider labels the cache read rate as cached input. Do not guess. In the answer field return a JSON-encoded object with input_price and output_price (USD per million tokens, or null if unknown), cache_read_price, cache_write_5m_price, cache_write_1h_price, cache_write_30m_price, cache_write_12h_price (USD per million tokens, or null if unknown or not applicable), reasoning_supported and web_search_supported (boolean or null if unknown), reasoning_pricing ("output" if reasoning tokens are billed as ordinary output, "separate" if separately priced, or null), reasoning_price (USD per million reasoning tokens only if separate, otherwise null), web_search_price (USD per 1000 calls or queries, or null), and web_search_unit ("calls", "queries", or null). Put an official source URL in source_url.`,
       });
-      const json = JSON.parse(result.output),
-        answer =
-          typeof json.answer === "string"
-            ? JSON.parse(json.answer)
-            : json.answer;
-      if (
-        typeof answer?.input_price !== "number" ||
-        typeof answer?.output_price !== "number" ||
-        answer.input_price < 0 ||
-        answer.output_price < 0
-      )
-        throw Error("Pricing could not be identified. Enter it manually.");
-      setInput(String(answer.input_price));
-      setOutput(String(answer.output_price));
-      setPricing(
-        `Suggested by the model; verify against the provider before saving. Source: ${json.source_url || result.links?.[0] || "not provided"}`,
-      );
-    } catch (error) {
-      setMessage(
-        (error instanceof Error ? error.message : "Pricing lookup failed.") +
-          " You can enter pricing manually.",
-      );
-    } finally {
-      setBusy(false);
-    }
+      const json = JSON.parse(result.output), answer = typeof json.answer === "string" ? JSON.parse(json.answer) : json.answer;
+      if (!answer || typeof answer!=='object') throw Error('Pricing could not be identified.');
+      const validPrice=(v:unknown):v is number=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<=1000000;
+      if(!validPrice(answer.input_price) && !validPrice(answer.output_price) && !['cache_read_price','cache_write_5m_price','cache_write_1h_price','cache_write_30m_price','cache_write_12h_price'].some(key=>validPrice(answer[key])) && typeof answer.reasoning_supported!=='boolean' && typeof answer.web_search_supported!=='boolean')throw Error('No pricing or capability information was identified.');
+      if(validPrice(answer.input_price)) (entry?setEditInput:setInput)(String(answer.input_price));
+      if(validPrice(answer.output_price)) (entry?setEditOutput:setOutput)(String(answer.output_price));
+      const cacheFields = [['cache_read_price','cacheReadPrice'],['cache_write_5m_price','cacheWrite5mPrice'],['cache_write_1h_price','cacheWrite1hPrice'],['cache_write_30m_price','cacheWrite30mPrice'],['cache_write_12h_price','cacheWrite12hPrice']] as const;
+      (entry?setEditCache:setCache)(prev=>{const next={...prev};for(const [source,key] of cacheFields)if(validPrice(answer[source]))next[key]=String(answer[source]);return next;});
+      if(targetKind==='text') {
+        const setValue=entry?setEditExtra:setExtra;
+        setValue(prev=>{
+          const next={...prev};
+          if(typeof answer.reasoning_supported==='boolean') {next.reasoningSupported=answer.reasoning_supported?'yes':'no';if(!answer.reasoning_supported){next.reasoningPricing='unknown';next.reasoningPrice='';}}
+          if(answer.reasoning_supported===true && ['output','separate'].includes(answer.reasoning_pricing)) {next.reasoningPricing=answer.reasoning_pricing;if(answer.reasoning_pricing==='output')next.reasoningPrice='';else if(validPrice(answer.reasoning_price))next.reasoningPrice=String(answer.reasoning_price);}
+          if(typeof answer.web_search_supported==='boolean') {next.webSearchSupported=answer.web_search_supported?'yes':'no';if(!answer.web_search_supported)next.webSearchPrice='';}
+          if(answer.web_search_supported===true && validPrice(answer.web_search_price) && ['calls','queries'].includes(answer.web_search_unit)){next.webSearchPrice=String(answer.web_search_price);next.webSearchUnit=answer.web_search_unit;}
+          return next;
+        });
+      }
+      setPricing(`Suggested by ${lookupModel.provider} · ${lookupModel.model}; verify capabilities, prices and units with the provider before saving. Source: ${json.source_url || result.links?.[0] || "not provided"}. Unknown values were left unchanged.`);
+    } catch(error) {setMessage((error instanceof Error ? error.message : "Pricing lookup failed.")+" You can enter pricing manually.");}
+    finally {setBusy(false);}
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -159,6 +188,8 @@ export default function ModelCatalog({
           kind,
           inputPrice: Number(input),
           outputPrice: Number(output),
+          ...extraPayload(kind === "text" ? extra : emptyExtra()),
+          ...cachePricingPayload(cache),
         }),
       });
       const data = await r.json();
@@ -166,6 +197,8 @@ export default function ModelCatalog({
       setModel("");
       setInput("");
       setOutput("");
+      setExtra(emptyExtra());
+      setCache(emptyCachePricing());
       setTested(false);
       setTestImage(null);
       setPricing("");
@@ -193,6 +226,8 @@ export default function ModelCatalog({
           model: entry.model,
           inputPrice: Number(editInput),
           outputPrice: Number(editOutput),
+          ...extraPayload(entry.kind === "text" ? editExtra : emptyExtra()),
+          ...cachePricingPayload(editCache),
         }),
       });
       const data = await r.json();
@@ -242,8 +277,8 @@ export default function ModelCatalog({
         </h2>
         <p className="console-muted">
           Add and test a model before selecting it for the guard or an endpoint.
-          Prices are in USD per million tokens; they are informational and do
-          not set provider charges.
+          Token prices are in USD per million tokens; web search prices are per
+          1,000 calls or queries. Prices are informational and do not set provider charges.
         </p>
         <p className="console-muted text-sm">
           Price indicators and sorting use the combined cost of one million
@@ -270,6 +305,8 @@ export default function ModelCatalog({
                     onChange={(e) => {
                       const next = e.target.value as "text" | "image";
                       setKind(next);
+                      setExtra(emptyExtra());
+                      setCache(emptyCachePricing());
                       setTested(false);
                       setPricing("");
                       if (next === "image" && provider === "anthropic")
@@ -287,6 +324,8 @@ export default function ModelCatalog({
                     value={provider}
                     onChange={(e) => {
                       setProvider(e.target.value as Provider);
+                      setExtra(emptyExtra());
+                      setCache(emptyCachePricing());
                       setTested(false);
                       setPricing("");
                       setInput("");
@@ -317,6 +356,8 @@ export default function ModelCatalog({
                     required
                     onChange={(e) => {
                       setModel(e.target.value);
+                      setExtra(emptyExtra());
+                      setCache(emptyCachePricing());
                       setTested(false);
                       setPricing("");
                       setInput("");
@@ -360,8 +401,8 @@ export default function ModelCatalog({
                   {kind === "text" && (
                     <>
                       <p>
-                        Would you like this model to look up its pricing, or
-                        enter it manually?
+                        Would you like this model to look up pricing and capabilities, or
+                        enter them manually?
                       </p>
                       <div>
                         <button
@@ -370,7 +411,7 @@ export default function ModelCatalog({
                           disabled={busy}
                           onClick={() => void lookup()}
                         >
-                          Look up pricing with this model
+                          Look up pricing and capabilities
                         </button>
                       </div>
                       <p className="console-muted text-sm">
@@ -415,6 +456,8 @@ export default function ModelCatalog({
                       onChange={(e) => setOutput(e.target.value)}
                     />
                   </label>
+                  <CachePricing provider={provider} value={cache} onChange={setCache}/>
+                  {kind === "text" && <ModelExtraPricing value={extra} onChange={setExtra}/>}
                   <button className="btn console-primary" disabled={busy}>
                     {busy ? "Saving…" : "Add model"}
                   </button>
@@ -498,7 +541,13 @@ export default function ModelCatalog({
                                 onChange={(e) => setEditOutput(e.target.value)}
                               />
                             </label>
-                            <div>
+                            <CachePricing provider={entry.provider} value={editCache} onChange={setEditCache}/>
+                            {entry.kind === "text" && <ModelExtraPricing value={editExtra} onChange={setEditExtra}/>}
+                            <p className="console-muted text-sm">Refreshing uses a model and web search, may incur charges, and can be inaccurate. Review the suggested values before saving.</p>
+                            {pricing && <p className="console-muted text-sm" role="status">{pricing}</p>}
+                            {message && <p className="console-error text-sm" role="status">{message}</p>}
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={()=>void lookup(entry)}><FiRefreshCw aria-hidden="true"/> {busy ? "Refreshing…" : "Refresh pricing"}</button>
                               <button
                                 className="btn btn-outline btn-sm"
                                 disabled={busy}
@@ -508,6 +557,7 @@ export default function ModelCatalog({
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-sm"
+                                disabled={busy}
                                 onClick={() => setEditing("")}
                               >
                                 Cancel
@@ -516,18 +566,18 @@ export default function ModelCatalog({
                           </form>
                         ) : (
                           <>
-                            <p className="console-muted">
-                              Input ${entry.inputPrice} · Output $
-                              {entry.outputPrice} per million tokens
-                            </p>
+                            <ModelPriceDetails entry={entry}/>
                             <div className="flex flex-wrap gap-2 mt-2">
                               <button
                                 type="button"
                                 className="btn btn-outline btn-sm"
+                                disabled={busy}
                                 onClick={() => {
-                                  setEditing(id);
+                                  setEditing(id); setPricing(""); setMessage("");
                                   setEditInput(String(entry.inputPrice));
                                   setEditOutput(String(entry.outputPrice));
+                                  setEditCache({cacheReadPrice:entry.cacheReadPrice == null ? '' : String(entry.cacheReadPrice),cacheWrite5mPrice:entry.cacheWrite5mPrice == null ? '' : String(entry.cacheWrite5mPrice),cacheWrite1hPrice:entry.cacheWrite1hPrice == null ? '' : String(entry.cacheWrite1hPrice),cacheWrite30mPrice:entry.cacheWrite30mPrice == null ? '' : String(entry.cacheWrite30mPrice),cacheWrite12hPrice:entry.cacheWrite12hPrice == null ? '' : String(entry.cacheWrite12hPrice)});
+                                  setEditExtra({reasoningSupported:entry.reasoningSupported == null ? 'unknown' : entry.reasoningSupported ? 'yes' : 'no',reasoningPricing:entry.reasoningPricing ?? 'unknown',reasoningPrice:entry.reasoningPrice == null ? '' : String(entry.reasoningPrice),webSearchSupported:entry.webSearchSupported == null ? 'unknown' : entry.webSearchSupported ? 'yes' : 'no',webSearchPrice:entry.webSearchPrice == null ? '' : String(entry.webSearchPrice),webSearchUnit:entry.webSearchUnit ?? 'calls'});
                                 }}
                               >
                                 Edit pricing

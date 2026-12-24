@@ -1,35 +1,40 @@
 'use client';
 import { useEffect, useState } from 'react';
-type Log={id:string,endpoint_id:string,domain:string,verdict:string,reason:string,request:unknown,created_at:string,guard_model:string|null,execution_model:string|null,terms_version:number|null,guard_provider:string|null,execution_provider:string|null,request_status:string|null,failure_reason:string|null};
-function statusColor(status:string|null):string {
- if(status==='allowed'||status==='succeeded') return 'console-success';
- if(status==='violation'||status==='failed') return 'console-error';
- return 'console-muted';
+type Usage={id:string;log_id:string|null;operation:string;provider:string;model:string;created_at:string;status:'pending'|'reported'|'unavailable';input_tokens:number|string|null;output_tokens:number|string|null;reasoning_tokens:number|string|null;cache_read_tokens:number|string|null;cache_write_5m_tokens:number|string|null;cache_write_1h_tokens:number|string|null;cache_write_30m_tokens:number|string|null;cache_write_12h_tokens:number|string|null;search_calls:number|string|null;search_queries:number|string|null;estimated_cost:number|string|null;estimate_complete:boolean;estimate_notes:string[]|null};
+type Log={id:string;endpoint_id:string;domain:string;verdict:string;reason:string;request:unknown;created_at:string;guard_model:string|null;execution_model:string|null;terms_version:number|null;guard_provider:string|null;execution_provider:string|null;request_status:string|null;failure_reason:string|null;usage:Usage[];missing_usage:boolean};
+type Total={period:'today'|'week'|'month';total:number;calls:number;priced:number;incomplete:number;untracked:number};
+type ActivityData={logs:Log[];internal:Usage[];totals:Total[];timezone:string};
+const labels:Record<string,string>={guard:'Guard',responses:'Text execution',images:'Image generation',model_test:'Model test',model_validation:'Model validation',price_lookup:'Pricing lookup',terms_review:'Terms review'};
+function statusColor(status:string|null):string {if(status==='allowed'||status==='succeeded'||status==='reported')return 'console-success';if(status==='violation'||status==='failed')return 'console-error';return 'console-muted';}
+function displayRequest(request:unknown):unknown {if(!request||typeof request!=='object'||Array.isArray(request))return request;const {model:_model,...rest}=request as Record<string,unknown>;return rest;}
+function money(value:number|string) {const n=Number(value);if(n>0&&n<0.00000001)return '<$0.00000001';return '$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:8});}
+function costLabel(usage:Usage[],missing=false) {if(!usage.length)return 'Not recorded';const known=usage.filter(u=>u.estimated_cost!==null);if(!known.length)return 'Unavailable';const amount=known.reduce((sum,u)=>sum+Number(u.estimated_cost),0);return (missing||usage.some(u=>u.status!=='reported'||!u.estimate_complete||u.estimated_cost===null)?'Partial estimate ':'Estimated ')+money(amount);}
+function value(n:number|string|null|undefined) {return n==null?'Not reported':Number(n).toLocaleString('en-US');}
+function UsageDetails({usage}:{usage:Usage[]}) {
+ if(!usage.length)return <p className="console-muted">No model usage was recorded for this request.</p>;
+ return <div className="activity-usage-list">{usage.map(u=><section className="activity-usage" key={u.id} aria-label={`${labels[u.operation]??u.operation} usage`}>
+  <div className="activity-usage-heading"><strong>{labels[u.operation]??u.operation} · {u.provider} / {u.model}</strong><span>{costLabel([u])}</span></div>
+  <dl className="activity-usage-grid"><div><dt>Input tokens</dt><dd>{value(u.input_tokens)}</dd></div><div><dt>Output tokens</dt><dd>{value(u.output_tokens)}</dd></div><div><dt>Reasoning tokens</dt><dd>{value(u.reasoning_tokens)}</dd></div><div><dt>Cached input</dt><dd>{value(u.cache_read_tokens)}</dd></div><div><dt>Web search calls</dt><dd>{value(u.search_calls)}</dd></div><div><dt>Web search queries</dt><dd>{value(u.search_queries)}</dd></div>{([['Cache write · 5m',u.cache_write_5m_tokens],['Cache write · 1h',u.cache_write_1h_tokens],['Cache write · 30m',u.cache_write_30m_tokens],['Cache write · 12h',u.cache_write_12h_tokens]] as const).filter(([,n])=>n!=null).map(([label,n])=><div key={label}><dt>{label}</dt><dd>{value(n)}</dd></div>)}</dl>
+  {u.status==='pending'&&<p className="console-muted text-sm">Usage is pending; if the request was interrupted, the provider may not report its final usage.</p>}
+  {u.status==='unavailable'&&<p className="console-muted text-sm">Provider usage was not received. Charges may still apply.</p>}
+  {!!u.estimate_notes?.length&&<ul className="activity-usage-notes">{u.estimate_notes.map((note,index)=><li key={index}>{note}</li>)}</ul>}
+ </section>)}</div>;
 }
-function displayRequest(request:unknown):unknown {
- if(!request || typeof request!=='object' || Array.isArray(request)) return request;
- const {model: _model, ...rest}=request as Record<string,unknown>;
- return rest;
-}
-function ActivityRow({ log: l }: { log: Log }) {
- return <details className="activity-row"><summary><span>{new Date(l.created_at).toLocaleString()}</span><strong>{l.domain}</strong><span className={statusColor(l.request_status)}>{l.request_status ? l.request_status.toUpperCase() : 'NOT RECORDED'}</span></summary><dl className="activity-details">
-  <div><dt>Date &amp; time</dt><dd>{new Date(l.created_at).toLocaleString()}</dd></div>
-  <div><dt>Domain</dt><dd>{l.domain}</dd></div>
-  <div><dt>Verdict</dt><dd><strong className={statusColor(l.verdict)}>{l.verdict.toUpperCase()}</strong><p>{l.reason}</p></dd></div>
-  <div><dt>Outcome</dt><dd><strong className={statusColor(l.request_status)}>{l.request_status ? l.request_status.toUpperCase() : 'NOT RECORDED'}</strong>{l.failure_reason && <p className="console-error">{l.failure_reason}</p>}</dd></div>
-  <div><dt>Guard model</dt><dd>{l.guard_model ? (l.guard_provider ? l.guard_provider+' / ' : '')+l.guard_model : 'Not used / not recorded'}</dd></div>
-  <div><dt>Execution model</dt><dd>{l.execution_model ? (l.execution_provider ? l.execution_provider+' / ' : '')+l.execution_model+' (attempted)' : 'Not used / not recorded'}</dd></div>
-  <div><dt>Terms</dt><dd>{l.terms_version != null ? 'Version '+l.terms_version : 'Not recorded'}</dd></div>
-  <div className="activity-request"><dt>Request</dt><dd><pre className="console-surface rounded-xl p-4 text-sm">{JSON.stringify(displayRequest(l.request),null,2)}</pre></dd></div>
+function ActivityRow({ log:l }:{log:Log}) {
+ return <details className="activity-row"><summary><span>{new Date(l.created_at).toLocaleString()}</span><strong>{l.domain}</strong><span className="console-muted text-sm">{costLabel(l.usage,l.missing_usage)}</span><span className={statusColor(l.request_status)}>{l.request_status?l.request_status.toUpperCase():'NOT RECORDED'}</span></summary><dl className="activity-details">
+  <div><dt>Date &amp; time</dt><dd>{new Date(l.created_at).toLocaleString()}</dd></div><div><dt>Domain</dt><dd>{l.domain}</dd></div>
+  <div><dt>Verdict</dt><dd><strong className={statusColor(l.verdict)}>{l.verdict.toUpperCase()}</strong><p>{l.reason}</p></dd></div><div><dt>Outcome</dt><dd><strong className={statusColor(l.request_status)}>{l.request_status?l.request_status.toUpperCase():'NOT RECORDED'}</strong>{l.failure_reason&&<p className="console-error">{l.failure_reason}</p>}</dd></div>
+  <div><dt>Guard model</dt><dd>{l.guard_model?(l.guard_provider?l.guard_provider+' / ':'')+l.guard_model:'Not used / not recorded'}</dd></div><div><dt>Execution model</dt><dd>{l.execution_model?(l.execution_provider?l.execution_provider+' / ':'')+l.execution_model+' (attempted)':'Not used / not recorded'}</dd></div><div><dt>Terms</dt><dd>{l.terms_version!=null?'Version '+l.terms_version:'Not recorded'}</dd></div><div><dt>Request cost</dt><dd>{costLabel(l.usage,l.missing_usage)}</dd></div>
+  <div className="activity-request"><dt>Model usage and estimated cost</dt><dd>{l.missing_usage&&<p className="console-muted text-sm">Usage is missing for one or more attempted model calls.</p>}<UsageDetails usage={l.usage}/></dd></div><div className="activity-request"><dt>Request</dt><dd><pre className="console-surface rounded-xl p-4 text-sm">{JSON.stringify(displayRequest(l.request),null,2)}</pre></dd></div>
  </dl></details>;
 }
-
-export default function ActivityList({ active = true }: { active?: boolean }) {
- const [logs,setLogs]=useState<Log[]>([]);
- const [loading,setLoading]=useState(true);
- const [error,setError]=useState('');
- useEffect(()=>{if(!active)return;setLoading(true);setError(''); let cancelled=false; (async()=>{try{const response=await fetch('/api/logs');if(!response.ok)throw new Error();const data=await response.json();if(!cancelled)setLogs(data)}catch{if(!cancelled)setError('Could not load request activity.')}finally{if(!cancelled)setLoading(false)}})();return ()=>{cancelled=true}},[active]);
- return <>
-  <div className="mb-6"><h2 className="text-2xl font-bold">Request activity</h2><p className="console-muted mt-2">Requests are stored in full and sent to the configured screening provider.</p></div>
-  <section className="card console-card border"><div className="card-body">{loading?<p>Loading activity…</p>:error?<p className="console-error" role="alert">{error}</p>:!logs.length?<p className="console-muted">No requests yet.</p>:<div className="activity-list" aria-label="Request activity">{logs.map(l=><ActivityRow key={l.id} log={l}/>)}</div>}</div></section></>;
+function InternalRow({usage:u}:{usage:Usage}) {return <details className="activity-row"><summary><span>{new Date(u.created_at).toLocaleString()}</span><strong>Internal · {labels[u.operation]??u.operation}</strong><span className={statusColor(u.status)}>{costLabel([u])}</span></summary><div className="activity-internal-details"><UsageDetails usage={[u]}/></div></details>;}
+export default function ActivityList({active=true}:{active?:boolean}) {
+ const [data,setData]=useState<ActivityData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ useEffect(()=>{if(!active)return;setLoading(true);setError('');let cancelled=false;(async()=>{try{let timezone='UTC';try{timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}catch{}const response=await fetch('/api/logs?'+new URLSearchParams({timezone}));if(!response.ok)throw Error();const result=await response.json();if(!cancelled)setData(result)}catch{if(!cancelled)setError('Could not load request activity.')}finally{if(!cancelled)setLoading(false)}})();return()=>{cancelled=true}},[active]);
+ const rows=data?[...data.logs.map(log=>({type:'request' as const,time:log.created_at,log})),...data.internal.map(usage=>({type:'internal' as const,time:usage.created_at,usage}))].sort((a,b)=>Date.parse(b.time)-Date.parse(a.time)):[];
+ return <><div className="mb-6"><h2 className="text-2xl font-bold">Request activity</h2><p className="console-muted mt-2">Requests are stored in full and sent to the configured screening provider.</p></div>
+  {data&&<><div className="activity-totals">{(['today','week','month'] as const).map(period=>{const total=data.totals.find(t=>t.period===period);return <section className="activity-total" key={period}><h3>{period==='today'?'Today':period==='week'?'This week':'This month'}</h3><strong>{total?.priced?money(total.total):'—'}</strong><p>{!total?.calls?'No recorded model calls':`${total.calls} model call${total.calls===1?'':'s'}`}{!!total?.incomplete&&` · ${total.incomplete} incomplete`}{!!total?.untracked&&` · ${total.untracked} request${total.untracked===1?'':'s'} with missing usage`}</p></section>})}</div><p className="console-muted text-sm mt-2 mb-6">Input counts include cached tokens; output counts include reasoning tokens when reported. Estimates use saved model prices at the time of each call. Periods use your browser’s timezone ({data.timezone}); weeks start Monday. Incomplete or unavailable usage is excluded or only partly included. Provider invoices may differ.</p></>}
+  <section className="card console-card border"><div className="card-body">{loading?<p>Loading activity…</p>:error?<p className="console-error" role="alert">{error}</p>:!rows.length?<p className="console-muted">No requests yet.</p>:<div className="activity-list" aria-label="Request and internal model activity">{rows.map(row=>row.type==='request'?<ActivityRow key={'request-'+row.log.id} log={row.log}/>:<InternalRow key={'internal-'+row.usage.id} usage={row.usage}/>)}</div>}</div></section>
+ </>;
 }

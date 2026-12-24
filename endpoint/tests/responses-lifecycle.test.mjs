@@ -10,6 +10,7 @@ let authCalls=0, failAuth=false, statuses=[];
 let guard=async()=>({verdict:'allowed',reason:'ok'}), revoked=false;
 let checkFiles=async(_id,_access,ids)=>ids.map(id=>({id}));
 const mock={
+ '../../../../../lib/cost-tracking':{withTrackedUsage:async(_context,run)=>run(async()=>{})},
  '../../../../../lib/context-access':{parseFileInput:input=>typeof input==='string'?[{type:'input_text',text:input}]:input?.[0]?.content ?? null,readyFiles:async ids=>ids.map(id=>({id,size_bytes:100})),providerFile:async()=>({fileId:'provider-file',uri:null}),accessibleFiles:(id,access,ids)=>checkFiles(id,access,ids)},
  '../../../../../lib/common':{authorize:async()=>{authCalls++;if(failAuth&&authCalls===2)throw Error('database credentials should not appear');return endpoint},cors:()=>({}),originAllowed:()=>true},
  '../../../../../lib/db':{pool:{query:async()=>({rows:[],rowCount:1}),connect:async()=>({query:async sql=>{if(sql.startsWith('UPDATE uml_endpoints SET revoked'))revoked=true;return {rows:[],rowCount:1}},release:()=>{}})}},

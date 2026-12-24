@@ -1,7 +1,7 @@
 import type { Provider } from './providers';
 
 type NativeProvider = Extract<Provider, 'anthropic' | 'gemini'>;
-type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null}>; schema?: unknown; json?: boolean; webSearch?: boolean; timeout: number; signal?: AbortSignal };
+type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null}>; schema?: unknown; json?: boolean; webSearch?: boolean; timeout: number; signal?: AbortSignal; onUsage?: (raw:unknown)=>Promise<void> };
 export class NativeProviderError extends Error { constructor(public status: number, public providerStatus?: string, public requestId?: string, public providerMessage?: string) { super('Provider request failed'); } }
 // Return only recognized diagnostic categories to callers. Provider messages may
 // contain private model details, credentials, or user data.
@@ -11,7 +11,7 @@ export function publicProviderDiagnostic(message?:string) {
  return null;
 }
 export async function nativeGenerate(options: Options) {
- const {provider,model,system,input,fileParts,schema,json,webSearch,timeout,signal}=options;
+ const {provider,model,system,input,fileParts,schema,json,webSearch,timeout,signal,onUsage}=options;
  const anthropic=provider==='anthropic';
  const target=anthropic?'https://api.anthropic.com/v1/messages':`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
  const headers:Record<string,string>=anthropic?{'Content-Type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY || '','anthropic-version':'2023-06-01'}:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY || ''};
@@ -36,6 +36,7 @@ export async function nativeGenerate(options: Options) {
   throw new NativeProviderError(response.status,providerStatus,requestId,providerMessage);
  }
  const result=await response.json();
+ if(onUsage)await onUsage(result);
  if(anthropic){
   if(!Array.isArray(result.content)||!['end_turn','stop_sequence'].includes(result.stop_reason))throw new Error('Incomplete or refused provider response');
   if(result.content.some((part:{type:string,content?:{type?:string}})=>part.type==='web_search_tool_result' && part.content?.type==='web_search_tool_result_error'))throw new Error('Web search failed');
