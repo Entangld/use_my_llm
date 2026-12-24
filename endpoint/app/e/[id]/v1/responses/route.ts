@@ -9,6 +9,8 @@ import { nativeGenerate, NativeProviderError, publicProviderDiagnostic } from '.
 import { withTrackedUsage } from '../../../../../lib/cost-tracking';
 type Context={params:Promise<{id:string}>};
 export const maxDuration=300;
+// Leave time inside Vercel's 300-second limit to record and return a timeout.
+const REQUEST_BUDGET_MS=270_000;
 const fail=(message:string,status:number,headers:HeadersInit={})=>Response.json({error:{message,type:status===401?'authentication_error':'invalid_request_error'}},{status,headers});
 async function allowedCors(req:Request,id:string) {
  const origin=req.headers.get('origin');
@@ -24,6 +26,7 @@ export async function OPTIONS(req:Request,{params}:Context) {
 }
 export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,image_generation:!!(endpoint.image_provider&&endpoint.image_model),function_calling:false,image_inputs:false,file_inputs:endpoint.file_access!=='none' && endpoint.execution_provider!=='ollama'}}, {headers:cors(req)})}
 export async function POST(req:Request,{params}:Context){
+ const deadline=Date.now()+REQUEST_BUDGET_MS;
  const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));
  const headers=cors(req);let body:Record<string,unknown>;
  try {body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error()}catch{return fail('Expected a JSON object',400,headers)}
@@ -77,8 +80,11 @@ export async function POST(req:Request,{params}:Context){
   trace('file_preparation_completed',{file_count:fileIds.length});
   const translated=parts.map(part=>part.type==='input_file'?{type:'input_file',file_id:refs.get(part.file_id)!.fileId}:part);
   const input=typeof body.input==='string'?body.input:[{role:'user',content:translated}];
+  const remaining=deadline-Date.now();
+  if(remaining<=0){await finishLog(logId,'failed','Request timed out before model execution');return Response.json({error:{message:'Request timed out before model execution',type:'api_error',code:'request_timeout',request_id:logId}},{status:504,headers});}
   const controller=new AbortController();
-  const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(300000)]);
+  const deadlineSignal=AbortSignal.timeout(remaining);
+  const signal=AbortSignal.any([controller.signal,deadlineSignal]);
   stage='guard_and_provider';trace('guard_started');
   const accessTask=(fileIds.length?accessibleFiles(id,endpoint.file_access,fileIds):Promise.resolve([])).then(files=>{
    const allowed=files.length===fileIds.length;trace('file_access_checked',{allowed,file_count:fileIds.length});
@@ -86,7 +92,7 @@ export async function POST(req:Request,{params}:Context){
   },error=>{controller.abort();trace('file_access_check_failed');return {ok:false as const,error};});
   const guardTask=(async()=>{
    if(available(settings.guardProvider))await pool.query('UPDATE uml_logs SET guard_model=$2, guard_provider=$3 WHERE id=$1',[logId,settings.guardModel,settings.guardProvider]);
-   return screen(body,settings,logId);
+   return screen(body,settings,logId,deadlineSignal);
   })().then(verdict=>{trace('guard_completed',{verdict:verdict.verdict});if(verdict.verdict==='violation')controller.abort();return {ok:true as const,verdict};},error=>{controller.abort();return {ok:false as const,error};});
   const executionTask=(async()=>{
    await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
@@ -145,7 +151,7 @@ export async function POST(req:Request,{params}:Context){
   if(typeof result.message?.content!=='string')throw Error('Invalid response');
   await finishLog(logId,'succeeded');
   return Response.json({id:'resp_'+randomUUID().replaceAll('-',''),object:'response',created_at:now,status:'completed',error:null,incomplete_details:null,instructions:body.instructions||null,model:'private',output:[{id:'msg_'+randomUUID().replaceAll('-',''),type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:result.message.content,annotations:[]}]}],parallel_tool_calls:false,tools:[],tool_choice:'auto',usage:{input_tokens:result.prompt_eval_count||0,output_tokens:result.eval_count||0,total_tokens:(result.prompt_eval_count||0)+(result.eval_count||0)}},{headers});
- }catch(error){if(stage!=='provider_request'&&stage!=='finalize')throw error;const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Execution',error.status,error.requestId)+(error.providerStatus?' ['+error.providerStatus+']':''):error instanceof Error&&error.name==='TimeoutError'?'Execution provider timed out':'Unable to reach the execution provider or process its response';const diagnostic=error instanceof NativeProviderError?publicProviderDiagnostic(error.providerMessage):null;console.error('Text execution failed',{logId,stage,provider:settings.executionProvider,model:settings.executionModel,reason,diagnosticCode:diagnostic?.code});await finishLog(logId,'failed',reason);return Response.json({error:{message:diagnostic?diagnostic.message:reason,type:'api_error',code:diagnostic?.code??(error instanceof Error&&error.name==='TimeoutError'?'provider_timeout':'provider_error'),request_id:logId}},{status:502,headers})} finally {controller.abort();}
+ }catch(error){if(stage!=='provider_request'&&stage!=='finalize')throw error;const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Execution',error.status,error.requestId)+(error.providerStatus?' ['+error.providerStatus+']':''):error instanceof Error&&error.name==='TimeoutError'?'Execution provider timed out':'Unable to reach the execution provider or process its response';const diagnostic=error instanceof NativeProviderError?publicProviderDiagnostic(error.providerMessage):null;console.error('Text execution failed',{logId,stage,provider:settings.executionProvider,model:settings.executionModel,reason,diagnosticCode:diagnostic?.code});await finishLog(logId,'failed',reason);return Response.json({error:{message:diagnostic?diagnostic.message:reason,type:'api_error',code:diagnostic?.code??(error instanceof Error&&error.name==='TimeoutError'?'provider_timeout':'provider_error'),request_id:logId}},{status:error instanceof Error&&error.name==='TimeoutError'?504:502,headers})} finally {controller.abort();}
 
  } catch(error) {
   const errorName=error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,80}$/.test(error.name)?error.name:'Error';

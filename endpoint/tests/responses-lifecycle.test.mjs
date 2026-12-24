@@ -59,3 +59,12 @@ test('file access check failures cancel execution and fail closed',async()=>{
  authCalls=0;failAuth=false;statuses=[];endpoint.file_access='selected';const accessPending=deferred(),started=deferred();checkFiles=()=>accessPending.promise;const oldFetch=globalThis.fetch,restore=silence();let signal;
  try {globalThis.fetch=(_url,options)=>{signal=options.signal;started.resolve();return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true}));};const response=api.POST(fileRequest(),params);await started.promise;accessPending.reject(Error('database unavailable'));assert.equal((await response).status,503);assert.equal(signal.aborted,true);}finally{endpoint.file_access='none';checkFiles=async(_id,_access,ids)=>ids.map(id=>({id}));globalThis.fetch=oldFetch;restore();}
 });
+test('provider timeout returns 504 and marks activity failed before the platform limit',async()=>{
+ authCalls=0;failAuth=false;statuses=[];const oldFetch=globalThis.fetch,originalTimeout=AbortSignal.timeout,restore=silence();let timeoutMs;
+ try {
+  AbortSignal.timeout=ms=>{timeoutMs=ms;return originalTimeout(10)};
+  globalThis.fetch=(_url,options)=>new Promise((_resolve,reject)=>{if(options.signal.aborted)reject(options.signal.reason);else options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});});
+  const response=await api.POST(request(),params);const body=await response.json();
+  assert.equal(response.status,504);assert.equal(body.error.code,'provider_timeout');assert.equal(statuses[0].status,'failed');assert.equal(statuses[0].reason,'Execution provider timed out');assert.ok(timeoutMs>0&&timeoutMs<=270000);
+ } finally {AbortSignal.timeout=originalTimeout;globalThis.fetch=oldFetch;restore();}
+});

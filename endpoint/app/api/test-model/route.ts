@@ -4,7 +4,7 @@ import { nativeGenerate, NativeProviderError } from '../../../lib/native-provide
 import { generateImage, imageMime } from '../../../lib/image-generation';
 import { withTrackedUsage } from '../../../lib/cost-tracking';
 
-export const maxDuration = 60;
+export const maxDuration = 150;
 const schema = { type:'object', properties:{ answer:{type:'string'}, source_url:{type:'string'} }, required:['answer','source_url'], additionalProperties:false };
 function httpUrl(value:unknown): value is string { if(typeof value!=='string')return false; try {return ['http:','https:'].includes(new URL(value).protocol)}catch{return false} }
 const answerSchema = { type:'object', properties:{ answer:{type:'string'} }, required:['answer'], additionalProperties:false };
@@ -15,6 +15,7 @@ export async function POST(req:Request) {
  try { const parsed=await req.json(); if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)) throw Error(); body=parsed; } catch {return Response.json({error:'Expected a JSON object'},{status:400});}
  const {provider,model,structuredOutputs,webSearch,prompt}=body;
  const operation=body.usagePurpose==='price_lookup'?'price_lookup':body.usagePurpose==='model_validation'?'model_validation':'model_test';
+ const providerTimeout=operation==='price_lookup'?120_000:50_000;
  if(body.kind==='image') {
   if(!['openai','gemini'].includes(provider as string)||typeof model!=='string'||!model.trim()||model.length>200||/[\r\n\0]/.test(model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>10000)return Response.json({error:'Choose an image provider, model and prompt.'},{status:400});
   if(!available(provider as Provider))return Response.json({error:'This provider is not configured.'},{status:400});
@@ -28,12 +29,12 @@ export async function POST(req:Request) {
  try {
   let output='',links:string[]=[];
   if(provider==='anthropic'||provider==='gemini') {
-   const result=await withTrackedUsage({provider,model:model.trim(),operation,search:webSearch},record=>nativeGenerate({provider,model:model.trim(),input:prompt,schema:structuredOutputs?selectedSchema:undefined,webSearch,timeout:50000,onUsage:record}));
+   const result=await withTrackedUsage({provider,model:model.trim(),operation,search:webSearch},record=>nativeGenerate({provider,model:model.trim(),input:prompt,schema:structuredOutputs?selectedSchema:undefined,webSearch,timeout:providerTimeout,onUsage:record}));
    output=result.text;links=result.annotations.map(a=>a.url);
   } else {
    const openai=provider==='openai';
    const payload=openai?{model:model.trim(),input:prompt,store:false,...(webSearch?{tools:[{type:'web_search'}]}:{}),...(structuredOutputs?{text:{format:{type:'json_schema',name:'model_test',strict:true,schema:selectedSchema}}}:{})}:{model:model.trim(),stream:false,messages:[{role:'user',content:prompt}],...(structuredOutputs?{format:selectedSchema}:{})};
-   const {response,data}=await withTrackedUsage({provider:provider as string,model:model.trim(),operation,search:webSearch},async record=>{const response=await fetch(openai?'https://api.openai.com/v1/responses':ollamaChatUrl(),{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(50000)});const data=response.ok?await response.json():null;if(data)await record(data);return {response,data};});
+   const {response,data}=await withTrackedUsage({provider:provider as string,model:model.trim(),operation,search:webSearch},async record=>{const response=await fetch(openai?'https://api.openai.com/v1/responses':ollamaChatUrl(),{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(providerTimeout)});const data=response.ok?await response.json():null;if(data)await record(data);return {response,data};});
    if(!response.ok){
     const message=!openai && response.status===404?'Ollama returned HTTP 404. Check that the model is installed and OLLAMA_BASE_URL points to the Ollama server.':!openai && (response.status===401||response.status===403)?`Ollama returned HTTP ${response.status}. Check access to the server.`:!openai?`Ollama returned HTTP ${response.status}. Check the model name and server configuration.`:`Provider returned HTTP ${response.status}. Check the model and selected capabilities.`;
     return Response.json({error:message},{status:502});

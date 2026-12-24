@@ -7,11 +7,13 @@ import { cacheWriteFields } from "../../lib/cache-pricing-fields";
 import { RiAiGenerate } from "react-icons/ri";
 import { FiCheckCircle, FiRefreshCw } from "react-icons/fi";
 import ModelExtraPricing, { emptyExtra, extraPayload, type ExtraPricing } from "./ModelExtraPricing";
+import LongContextPricing, { type LongContext } from "./LongContextPricing";
 import CachePricing, { emptyCachePricing, cachePricingPayload, type CachePricingValues } from "./CachePricing";
 
 export type CatalogModel = {
   provider: string;
   model: string;
+  longContextPricing: LongContext;
   kind: "text" | "image";
   inputPrice: number;
   outputPrice: number;
@@ -37,6 +39,10 @@ function ModelPriceDetails({entry}:{entry:CatalogModel}) {
   const tokenRate=(price:number|null|undefined)=>price == null ? 'Unknown' : `$${price} / million tokens`;
   const rows:[string,string][]=[['Input',tokenRate(entry.inputPrice)],['Output',tokenRate(entry.outputPrice)],['Cached input',tokenRate(entry.cacheReadPrice)]];
   for(const field of cacheWriteFields(entry.provider))rows.push([field.label,tokenRate(entry[field.key])]);
+  if(entry.longContextPricing?.mode==='tier') {
+    rows.push(['Long-context threshold', `More than ${entry.longContextPricing.threshold?.toLocaleString()} input tokens`]);
+    for(const [key,label] of [['inputPrice','Input'],['outputPrice','Output'],['cacheReadPrice','Cached input'],...cacheWriteFields(entry.provider).map(f=>[f.key,f.label]),['reasoningPrice','Separate reasoning']] as [keyof NonNullable<LongContext>,string][]) rows.push([`Long context · ${label}`,tokenRate(entry.longContextPricing[key] as number|null|undefined)]);
+  } else rows.push(['Context pricing',entry.longContextPricing?.mode==='none'?'Same rates at all lengths':'Unknown']);
   if(entry.kind==='text') {
     const reasoning=entry.reasoningSupported == null ? 'Unknown' : !entry.reasoningSupported ? 'Not supported' : entry.reasoningPricing==='output' ? 'Included in output pricing' : entry.reasoningPricing==='separate' && entry.reasoningPrice != null ? tokenRate(entry.reasoningPrice) : 'Supported; price unknown';
     const search=entry.webSearchSupported == null ? 'Unknown' : !entry.webSearchSupported ? 'Not supported' : entry.webSearchPrice != null && entry.webSearchUnit ? `$${entry.webSearchPrice} / 1,000 ${entry.webSearchUnit}` : 'Supported; price unknown';
@@ -69,6 +75,9 @@ export default function ModelCatalog({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [pricing, setPricing] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [longContext, setLongContext] = useState<LongContext>(null);
+  const [editLongContext, setEditLongContext] = useState<LongContext>(null);
   const [cache, setCache] = useState<CachePricingValues>(emptyCachePricing);
   const [editCache, setEditCache] = useState<CachePricingValues>(emptyCachePricing);
   const [extra, setExtra] = useState<ExtraPricing>(emptyExtra);
@@ -139,7 +148,7 @@ export default function ModelCatalog({
     }
   }
   async function lookup(entry?: CatalogModel) {
-    setBusy(true); setMessage(""); setPricing("");
+    setBusy(true); setRefreshing(true); setMessage(""); setPricing("");
     const targetProvider = (entry?.provider || provider) as Provider;
     const targetModel = entry?.model || model;
     const targetKind = entry?.kind || kind;
@@ -149,7 +158,7 @@ export default function ModelCatalog({
       const result = await requestTest({
         provider:lookupModel.provider, model:lookupModel.model,
         structuredOutputs:true, webSearch:true, usagePurpose:'price_lookup',
-        prompt:`Search the official provider documentation for the current standard API prices and capabilities of ${names[targetProvider]} model ${targetModel} (model type: ${targetKind}). Use only pricing effective today, not announced future rates. If the provider charges separately for cache writes, report the matching cache write rate even when the provider labels the cache read rate as cached input. Do not guess. In the answer field return a JSON-encoded object with input_price and output_price (USD per million tokens, or null if unknown), cache_read_price, cache_write_5m_price, cache_write_1h_price, cache_write_30m_price, cache_write_12h_price (USD per million tokens, or null if unknown or not applicable), reasoning_supported and web_search_supported (boolean or null if unknown), reasoning_pricing ("output" if reasoning tokens are billed as ordinary output, "separate" if separately priced, or null), reasoning_price (USD per million reasoning tokens only if separate, otherwise null), web_search_price (USD per 1000 calls or queries, or null), and web_search_unit ("calls", "queries", or null). Put an official source URL in source_url.`,
+        prompt:`Search the official provider documentation for the current standard API prices and capabilities of ${names[targetProvider]} model ${targetModel} (model type: ${targetKind}). Use only pricing effective today, not announced future rates. If the provider charges separately for cache writes, report the matching cache write rate even when the provider labels the cache read rate as cached input. Do not guess. In the answer field return a JSON-encoded object with input_price and output_price (USD per million tokens, or null if unknown), cache_read_price, cache_write_5m_price, cache_write_1h_price, cache_write_30m_price, cache_write_12h_price (USD per million tokens, or null if unknown or not applicable), reasoning_supported and web_search_supported (boolean or null if unknown), reasoning_pricing ("output" if reasoning tokens are billed as ordinary output, "separate" if separately priced, or null), reasoning_price (USD per million reasoning tokens only if separate, otherwise null), web_search_price (USD per 1000 calls or queries, or null), and web_search_unit ("calls", "queries", or null). Also include long_context_pricing as null if unknown, {"mode":"none"} only if the official documentation confirms no tier, or {"mode":"tier","threshold":number,"inputPrice":number|null,"outputPrice":number|null,"cacheReadPrice":number|null,"cacheWrite5mPrice":number|null,"cacheWrite1hPrice":number|null,"cacheWrite30mPrice":number|null,"cacheWrite12hPrice":number|null,"reasoningPrice":number|null} for prices applying to the whole request above the input token threshold. Use the standard short-context prices in the fields above. Do not infer missing long-context rates. Put an official source URL in source_url.`,
       });
       const json = JSON.parse(result.output), answer = typeof json.answer === "string" ? JSON.parse(json.answer) : json.answer;
       if (!answer || typeof answer!=='object') throw Error('Pricing could not be identified.');
@@ -159,6 +168,13 @@ export default function ModelCatalog({
       if(validPrice(answer.output_price)) (entry?setEditOutput:setOutput)(String(answer.output_price));
       const cacheFields = [['cache_read_price','cacheReadPrice'],['cache_write_5m_price','cacheWrite5mPrice'],['cache_write_1h_price','cacheWrite1hPrice'],['cache_write_30m_price','cacheWrite30mPrice'],['cache_write_12h_price','cacheWrite12hPrice']] as const;
       (entry?setEditCache:setCache)(prev=>{const next={...prev};for(const [source,key] of cacheFields)if(validPrice(answer[source]))next[key]=String(answer[source]);return next;});
+      const long=answer.long_context_pricing;
+      if(long?.mode==='none') (entry?setEditLongContext:setLongContext)({mode:'none'});
+      else if(long?.mode==='tier' && Number.isSafeInteger(long.threshold) && long.threshold>0) {
+        const next:Record<string,unknown>={mode:'tier',threshold:long.threshold};
+        for(const key of ['inputPrice','outputPrice','cacheReadPrice','cacheWrite5mPrice','cacheWrite1hPrice','cacheWrite30mPrice','cacheWrite12hPrice','reasoningPrice']) next[key]=validPrice(long[key])?long[key]:null;
+        (entry?setEditLongContext:setLongContext)(next as LongContext);
+      }
       if(targetKind==='text') {
         const setValue=entry?setEditExtra:setExtra;
         setValue(prev=>{
@@ -172,7 +188,7 @@ export default function ModelCatalog({
       }
       setPricing(`Suggested by ${lookupModel.provider} · ${lookupModel.model}; verify capabilities, prices and units with the provider before saving. Source: ${json.source_url || result.links?.[0] || "not provided"}. Unknown values were left unchanged.`);
     } catch(error) {setMessage((error instanceof Error ? error.message : "Pricing lookup failed.")+" You can enter pricing manually.");}
-    finally {setBusy(false);}
+    finally {setRefreshing(false);setBusy(false);}
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -190,6 +206,7 @@ export default function ModelCatalog({
           outputPrice: Number(output),
           ...extraPayload(kind === "text" ? extra : emptyExtra()),
           ...cachePricingPayload(cache),
+          longContextPricing: longContext,
         }),
       });
       const data = await r.json();
@@ -199,6 +216,7 @@ export default function ModelCatalog({
       setOutput("");
       setExtra(emptyExtra());
       setCache(emptyCachePricing());
+      setLongContext(null);
       setTested(false);
       setTestImage(null);
       setPricing("");
@@ -228,6 +246,7 @@ export default function ModelCatalog({
           outputPrice: Number(editOutput),
           ...extraPayload(entry.kind === "text" ? editExtra : emptyExtra()),
           ...cachePricingPayload(editCache),
+          longContextPricing: editLongContext,
         }),
       });
       const data = await r.json();
@@ -286,7 +305,7 @@ export default function ModelCatalog({
           to red at $100 or more on a logarithmic scale. Actual costs depend on
           usage.
         </p>
-        {tab==='available'&&<div className="mt-2"><button type="button" className="btn btn-lg console-primary" onClick={()=>{setMessage('');setTab('add')}}><RiAiGenerate aria-hidden="true"/> Add model</button></div>}
+        {tab==='available'&&!editing&&<div className="mt-2"><button type="button" className="btn btn-lg console-primary" onClick={()=>{setMessage('');setTab('add')}}><RiAiGenerate aria-hidden="true"/> Add model</button></div>}
         <section
           className="model-catalog-form"
           aria-labelledby="add-model-title" hidden={tab!=='add'}
@@ -301,6 +320,7 @@ export default function ModelCatalog({
                   Model type
                   <select
                     className="select select-bordered w-full mt-1"
+                    disabled={refreshing}
                     value={kind}
                     onChange={(e) => {
                       const next = e.target.value as "text" | "image";
@@ -321,6 +341,7 @@ export default function ModelCatalog({
                   Provider
                   <select
                     className="select select-bordered w-full mt-1"
+                    disabled={refreshing}
                     value={provider}
                     onChange={(e) => {
                       setProvider(e.target.value as Provider);
@@ -351,6 +372,7 @@ export default function ModelCatalog({
                   Model identifier
                   <input
                     className="input input-bordered w-full mt-1"
+                    disabled={refreshing}
                     value={model}
                     maxLength={200}
                     required
@@ -411,7 +433,7 @@ export default function ModelCatalog({
                           disabled={busy}
                           onClick={() => void lookup()}
                         >
-                          Look up pricing and capabilities
+                          <FiRefreshCw aria-hidden="true" className={refreshing ? "motion-safe:animate-spin" : undefined}/> {refreshing ? "Looking up pricing…" : "Look up pricing and capabilities"}
                         </button>
                       </div>
                       <p className="console-muted text-sm">
@@ -430,6 +452,7 @@ export default function ModelCatalog({
                       pricing rules.
                     </p>
                   )}
+                  <fieldset disabled={refreshing} aria-busy={refreshing} className="grid gap-3">
                   <label>
                     Input price (USD / million tokens)
                     <input
@@ -456,8 +479,10 @@ export default function ModelCatalog({
                       onChange={(e) => setOutput(e.target.value)}
                     />
                   </label>
+                  <LongContextPricing provider={provider} value={longContext} onChange={setLongContext}/>
                   <CachePricing provider={provider} value={cache} onChange={setCache}/>
                   {kind === "text" && <ModelExtraPricing value={extra} onChange={setExtra}/>}
+                  </fieldset>
                   <button className="btn console-primary" disabled={busy}>
                     {busy ? "Saving…" : "Add model"}
                   </button>
@@ -475,9 +500,9 @@ export default function ModelCatalog({
         </section>
         <section aria-labelledby="available-models-title" hidden={tab!=='available'}>
         {message && tab==='available' && <p role="status">{message}</p>}
-        <h3 id="available-models-title" className="model-section-heading mt-6">Available Models</h3>
-        <div className="model-catalog-layout">
-          {(["text", "image"] as const).map((modelKind) => (
+        <h3 id="available-models-title" className="model-section-heading mt-6">{editing ? "Edit pricing" : "Available Models"}</h3>
+        <div className={`model-catalog-layout${editing ? " model-catalog-layout-editing" : ""}`}>
+          {(["text", "image"] as const).filter(modelKind => !editing || models.some(entry => entry.kind === modelKind && entry.provider + "\0" + entry.model === editing)).map((modelKind) => (
             <section
               key={modelKind}
               className="model-catalog-list"
@@ -493,7 +518,7 @@ export default function ModelCatalog({
               )}
               <div className="grid gap-3 mt-4">
                 {models
-                  .filter((entry) => entry.kind === modelKind)
+                  .filter((entry) => entry.kind === modelKind && (!editing || entry.provider + "\0" + entry.model === editing))
                   .sort(compareModelPrices)
                   .map((entry) => {
                     const id = entry.provider + "\0" + entry.model;
@@ -515,6 +540,8 @@ export default function ModelCatalog({
                             className="grid gap-2 mt-2"
                             onSubmit={(e) => void saveEdit(e, entry)}
                           >
+                            <fieldset disabled={refreshing} aria-busy={refreshing} className={`grid gap-4 items-start${entry.kind === "text" ? " md:grid-cols-2" : ""}`}>
+                            <div className="grid gap-2">
                             <label>
                               Input price (USD / million tokens)
                               <input
@@ -541,15 +568,18 @@ export default function ModelCatalog({
                                 onChange={(e) => setEditOutput(e.target.value)}
                               />
                             </label>
+                            <LongContextPricing provider={entry.provider} value={editLongContext} onChange={setEditLongContext}/>
                             <CachePricing provider={entry.provider} value={editCache} onChange={setEditCache}/>
+                            </div>
                             {entry.kind === "text" && <ModelExtraPricing value={editExtra} onChange={setEditExtra}/>}
+                            </fieldset>
                             <p className="console-muted text-sm">Refreshing uses a model and web search, may incur charges, and can be inaccurate. Review the suggested values before saving.</p>
                             {pricing && <p className="console-muted text-sm" role="status">{pricing}</p>}
                             {message && <p className="console-error text-sm" role="status">{message}</p>}
                             <div className="flex flex-wrap gap-2">
-                              <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={()=>void lookup(entry)}><FiRefreshCw aria-hidden="true"/> {busy ? "Refreshing…" : "Refresh pricing"}</button>
+                              <button type="button" className="btn console-primary btn-sm" disabled={busy} onClick={()=>void lookup(entry)}><FiRefreshCw aria-hidden="true" className={refreshing ? "motion-safe:animate-spin" : undefined}/> {refreshing ? "Refreshing…" : "Refresh pricing"}</button>
                               <button
-                                className="btn btn-outline btn-sm"
+                                className="btn console-secondary btn-sm"
                                 disabled={busy}
                               >
                                 Save pricing
@@ -574,6 +604,7 @@ export default function ModelCatalog({
                                 disabled={busy}
                                 onClick={() => {
                                   setEditing(id); setPricing(""); setMessage("");
+                                  setEditLongContext(entry.longContextPricing ?? null);
                                   setEditInput(String(entry.inputPrice));
                                   setEditOutput(String(entry.outputPrice));
                                   setEditCache({cacheReadPrice:entry.cacheReadPrice == null ? '' : String(entry.cacheReadPrice),cacheWrite5mPrice:entry.cacheWrite5mPrice == null ? '' : String(entry.cacheWrite5mPrice),cacheWrite1hPrice:entry.cacheWrite1hPrice == null ? '' : String(entry.cacheWrite1hPrice),cacheWrite30mPrice:entry.cacheWrite30mPrice == null ? '' : String(entry.cacheWrite30mPrice),cacheWrite12hPrice:entry.cacheWrite12hPrice == null ? '' : String(entry.cacheWrite12hPrice)});

@@ -12,10 +12,13 @@ const migrations = [
   'migrate-model-catalog.mjs',
   'migrate-model-pricing.mjs',
   'migrate-model-cache-pricing.mjs',
+  'migrate-model-long-context.mjs',
   'migrate-model-usage.mjs',
   'migrate-image-generation.mjs',
   'migrate-log-index.mjs',
   'migrate-context.mjs',
+  'migrate-context-metadata.mjs',
+  'migrate-context-provider-counts.mjs',
   'migrate-context-access.mjs',
 ];
 const directory = fileURLToPath(new URL('.', import.meta.url));

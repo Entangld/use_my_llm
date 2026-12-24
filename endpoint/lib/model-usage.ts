@@ -36,6 +36,17 @@ export function normalizeUsage(provider:string,raw:any,searchRequested:boolean,k
 export function estimateUsage(usage:Usage, price:any,provider?:string) {
  const notes=[...usage.notes];let cost=0,hasCost=false;
  if(!price)notes.push('Model pricing is not configured.');
+ if(price && Object.hasOwn(price,'longContextPricing')) {
+  const tier=price.longContextPricing;
+  if(!tier)notes.push('Context length pricing is not configured.');
+  else if(tier.mode==='tier') {
+   if(usage.inputTokens===null)notes.push('Input token count is unavailable for context pricing.');
+   else if(usage.inputTokens>tier.threshold) {
+    const keys=['inputPrice','outputPrice','cacheReadPrice','cacheWrite5mPrice','cacheWrite1hPrice','cacheWrite30mPrice','cacheWrite12hPrice','reasoningPrice'];
+    price={...price,...Object.fromEntries(keys.map(key=>[key,tier[key]??null]))};
+   }
+  }
+ }
  function addTokens(tokens:number|null,rate:unknown,label:string,required=true) {if(tokens===null){if(required)notes.push(label+' token usage was not reported.');return}if(tokens===0)return;if(typeof rate!=='number'||!Number.isFinite(rate)){notes.push(label+' price is not configured.');return}cost+=tokens*rate/1_000_000;hasCost=true;}
  addTokens(usage.regularInputTokens,price?.inputPrice,'Regular input');
  addTokens(usage.cacheReadTokens,price?.cacheReadPrice,'Cached input',false);

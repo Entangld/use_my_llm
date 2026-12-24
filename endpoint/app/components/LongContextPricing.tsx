@@ -1,0 +1,12 @@
+'use client';
+import { cacheWriteFields } from '../../lib/cache-pricing-fields';
+
+export type LongContext = { mode:'none'|'tier'; threshold?:number; inputPrice?:number|null; outputPrice?:number|null; cacheReadPrice?:number|null; cacheWrite5mPrice?:number|null; cacheWrite1hPrice?:number|null; cacheWrite30mPrice?:number|null; cacheWrite12hPrice?:number|null; reasoningPrice?:number|null } | null;
+export default function LongContextPricing({provider,value,onChange}:{provider:string;value:LongContext;onChange:(value:LongContext)=>void}) {
+ const fields:[string,string][]=[['inputPrice','Input'],['outputPrice','Output'],['cacheReadPrice','Cached input'],...cacheWriteFields(provider).map(({key,label}):[string,string]=>[key,label]),['reasoningPrice','Separate reasoning']];
+ return <fieldset className="border console-border rounded-xl p-4 grid gap-3"><legend className="font-semibold px-1">Context length pricing</legend>
+ <label>Pricing tiers<select className="select select-bordered w-full mt-1" value={value?.mode ?? 'unknown'} onChange={e=>onChange(e.target.value==='unknown'?null:e.target.value==='none'?{mode:'none'}:{mode:'tier'})}><option value="unknown">Unknown</option><option value="none">Same rates for all context lengths</option><option value="tier">Higher or different rates above a threshold</option></select></label>
+ <p className="console-muted text-sm">The input and output prices above are the short-context rates. If the input token count exceeds the threshold, the long-context rates apply to the entire request. Verify the provider’s pricing rules.</p>
+ {value?.mode==='tier'&&<><label>Threshold (input tokens)<input required className="input input-bordered w-full mt-1" type="number" min="1" step="1" value={value.threshold??''} onChange={e=>onChange({...value,threshold:e.target.value===''?undefined:Number(e.target.value)})}/></label>{fields.map(([key,label])=><label key={key}>Long-context {label.toLowerCase()} (USD / million tokens)<input className="input input-bordered w-full mt-1" type="number" min="0" max="1000000" step="any" value={(value as Record<string,unknown>)[key] as number ?? ''} onChange={e=>onChange({...value,[key]:e.target.value===''?null:Number(e.target.value)})} placeholder="Unknown"/></label>)}<p className="console-muted text-sm">Leave rates blank if unknown. A missing rate makes the estimate incomplete when those tokens are used.</p></>}
+ </fieldset>;
+}

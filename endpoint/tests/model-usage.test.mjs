@@ -25,3 +25,21 @@ test('missing usage, prices, and unavailable cache write breakdown remain incomp
  const u=api.normalizeUsage('openai',{usage:{input_tokens:100,output_tokens:10,input_tokens_details:{cached_tokens:10,cache_write_tokens:20}}},false);const e=api.estimateUsage(u,{...prices,cacheReadPrice:null},'openai');assert.equal(e.complete,false);assert.ok(e.notes.some(x=>/Cached input price/.test(x)));assert.ok(e.notes.some(x=>/duration breakdown/.test(x)));
  const missing=api.estimateUsage(api.normalizeUsage('openai',{},true),null,'openai');assert.equal(missing.estimatedCost,null);assert.equal(missing.complete,false);
 });
+test('long-context pricing uses the full request only above the input threshold',()=>{
+ const tier={mode:'tier',threshold:1000,inputPrice:3,outputPrice:20,cacheReadPrice:0.3,cacheWrite5mPrice:4,cacheWrite1hPrice:5};
+ const p={...prices,longContextPricing:tier};
+ const make=n=>api.normalizeUsage('anthropic',{usage:{input_tokens:n-200,cache_read_input_tokens:100,cache_creation_input_tokens:100,cache_creation:{ephemeral_5m_input_tokens:100,ephemeral_1h_input_tokens:0},output_tokens:100}},false);
+ const short=api.estimateUsage(make(1000),p,'anthropic');
+ const long=api.estimateUsage(make(1001),p,'anthropic');
+ assert.ok(Math.abs(short.estimatedCost-0.001935)<1e-12);
+ assert.ok(Math.abs(long.estimatedCost-0.004833)<1e-12);
+ assert.equal(short.complete,true);assert.equal(long.complete,true);
+});
+test('unknown tier or missing long-context rates makes the estimate incomplete',()=>{
+ const usage=api.normalizeUsage('openai',{usage:{input_tokens:101,output_tokens:10,input_tokens_details:{cached_tokens:10,cache_write_tokens:0}}},false);
+ const unknown=api.estimateUsage(usage,{...prices,longContextPricing:null},'openai');
+ assert.equal(unknown.complete,false);assert.ok(unknown.notes.some(n=>n.includes('Context length')));
+ const missing=api.estimateUsage(usage,{...prices,longContextPricing:{mode:'tier',threshold:100,inputPrice:2,outputPrice:4}},'openai');
+ assert.equal(missing.complete,false);assert.ok(missing.notes.some(n=>n.includes('Cached input price')));
+ const flat=api.estimateUsage(usage,{...prices,longContextPricing:{mode:'none'}},'openai');assert.equal(flat.complete,true);
+});

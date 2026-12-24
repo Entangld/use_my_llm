@@ -17,12 +17,19 @@ test('rejects inconsistent or invalid optional prices',async()=>{
  for(const change of [{reasoningSupported:false,reasoningPrice:1},{reasoningSupported:true,reasoningPricing:'output',reasoningPrice:1},{webSearchSupported:true,webSearchPrice:3},{webSearchSupported:true,webSearchPrice:-1,webSearchUnit:'calls'},{webSearchSupported:false,webSearchPrice:0,webSearchUnit:'calls'}])assert.equal((await api.PATCH(request({...base,...change}))).status,400);
 });
 test('legacy price edits preserve optional metadata',async()=>{
- assert.equal((await api.PATCH(request(base))).status,200);assert.equal(lastQuery.args[10],false);assert.deepEqual(lastQuery.args.slice(16),[false,false,false,false,false]);
+ assert.equal((await api.PATCH(request(base))).status,200);assert.equal(lastQuery.args[10],false);assert.deepEqual(lastQuery.args.slice(16,21),[false,false,false,false,false]);
 });
 
 test('validates optional cached prices and preserves unspecified cache rates',async()=>{
  assert.equal((await api.PATCH(request({...base,cacheReadPrice:0.25,cacheWrite30mPrice:1.25}))).status,200);
  assert.deepEqual(lastQuery.args.slice(11,16),[0.25,null,null,1.25,null]);
- assert.deepEqual(lastQuery.args.slice(16),[true,false,false,true,false]);
+ assert.deepEqual(lastQuery.args.slice(16,21),[true,false,false,true,false]);
  for(const value of [-1,Infinity,'1'])assert.equal((await api.PATCH(request({...base,cacheReadPrice:value}))).status,400);
+});
+
+test('long context settings are validated and preserved when omitted',async()=>{
+ assert.equal((await api.PATCH(request(base))).status,200);assert.equal(lastQuery.args[22],false);
+ assert.equal((await api.PATCH(request({...base,longContextPricing:{mode:'tier',threshold:200000,inputPrice:4}}))).status,200);
+ assert.deepEqual(lastQuery.args.slice(21),[{mode:'tier',threshold:200000,inputPrice:4},true]);
+ assert.equal((await api.PATCH(request({...base,longContextPricing:{mode:'tier',threshold:0,inputPrice:4}}))).status,400);
 });
