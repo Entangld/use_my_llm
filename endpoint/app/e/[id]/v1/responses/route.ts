@@ -7,6 +7,9 @@ import { createLog, updateLog, finishLog as finishActivity, screen, providerFail
 import { available, ollamaChatUrl } from '../../../../../lib/providers';
 import { nativeGenerate, NativeProviderError, publicProviderDiagnostic } from '../../../../../lib/native-providers';
 import { withTrackedUsage } from '../../../../../lib/cost-tracking';
+import { selectMapPages, selectDomainPages, uploadSelectedPages } from '../../../../../lib/context-map';
+import { deleteContextFromProvider } from '../../../../../lib/context-providers';
+import type { ContextProvider } from '../../../../../lib/context-files';
 type Context={params:Promise<{id:string}>};
 export const maxDuration=300;
 // Leave time inside Vercel's 300-second limit to record and return a timeout.
@@ -74,12 +77,11 @@ export async function POST(req:Request,{params}:Context){
  if(settings.executionProvider==='anthropic' && format==='json'){await finishLog(logId,'failed','JSON object mode is not supported for Anthropic');return fail('Use a JSON schema for structured output',400,headers)}
   stage='file_preparation';trace('file_preparation_started',{file_count:fileIds.length});
   const model=settings.executionModel;
+  const maps=fileIds.length?(await pool.query("SELECT file_id,provider,model,page_count,map_type FROM uml_context_maps WHERE file_id=ANY($1::uuid[]) AND status='ready'",[fileIds])).rows:[];
   const refs=new Map<string,{fileId:string;uri:string|null}>();
   if(fileIds.length && settings.executionProvider!=='ollama')for(const fileId of fileIds)refs.set(fileId,await providerFile(fileId,settings.executionProvider));
   if(fileIds.length){const latest=await authorize(id,req);if(!latest||latest.file_access!==endpoint.file_access||latest.terms_version!==endpoint.terms_version||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model){await finishLog(logId,'failed','Endpoint or file access changed before provider request');return fail('Endpoint or file access changed; retry the request',409,headers)}}
   trace('file_preparation_completed',{file_count:fileIds.length});
-  const translated=parts.map(part=>part.type==='input_file'?{type:'input_file',file_id:refs.get(part.file_id)!.fileId}:part);
-  const input=typeof body.input==='string'?body.input:[{role:'user',content:translated}];
   const remaining=deadline-Date.now();
   if(remaining<=0){await finishLog(logId,'failed','Request timed out before model execution');return Response.json({error:{message:'Request timed out before model execution',type:'api_error',code:'request_timeout',request_id:logId}},{status:504,headers});}
   const controller=new AbortController();
@@ -97,21 +99,52 @@ export async function POST(req:Request,{params}:Context){
   const executionTask=(async()=>{
    await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
    signal.throwIfAborted();
-   return withTrackedUsage({provider:settings.executionProvider,model,operation:'responses',logId,search:!!tools && choice!=='none'},async record=>{
+   const effectiveRefs=new Map(refs);const temporary:{provider:ContextProvider;fileId:string}[]=[];
+   try {
+    if(maps.length && settings.executionProvider!=='ollama') {
+     const access=await accessTask;
+     if(!access.ok||!access.allowed)throw Error('Page selection not authorized');
+     const current=await authorize(id,req);
+     if(!current||current.terms_version!==endpoint.terms_version||current.file_access!==endpoint.file_access||current.execution_provider!==endpoint.execution_provider||current.execution_model!==endpoint.execution_model)throw Error('Endpoint changed before page selection');
+     const question=[typeof body.instructions==='string'?body.instructions:'',...parts.filter(part=>part.type==='input_text').map(part=>part.text)].filter(Boolean).join('\n');
+     for(const map of maps) {
+      signal.throwIfAborted();
+      if(!question.trim())continue;
+      if(!available(map.provider)||!['openai','anthropic','gemini'].includes(map.provider))throw Error('Page selection provider is unavailable');
+      let chosen:number[];
+      if((map.map_type==='domain'||map.map_type==='domain_v2')) {
+       const domains=await pool.query('SELECT name,start_page,end_page,topics FROM uml_context_map_domains WHERE file_id=$1 ORDER BY start_page',[map.file_id]);
+       chosen=await selectDomainPages(map.provider,map.model,question,domains.rows,map.page_count,logId,signal);
+      } else {
+       const entries=await pool.query('SELECT page,info FROM uml_context_map_pages WHERE file_id=$1 ORDER BY page',[map.file_id]);
+       if(entries.rowCount!==map.page_count)throw Error('Page map is incomplete');
+       chosen=await selectMapPages(map.provider,map.model,question,entries.rows,logId,signal);
+      }
+      trace('page_selection_completed',{file_id:map.file_id,selected_pages:chosen.length,total_pages:map.page_count});
+      if(!chosen.length||chosen.length===map.page_count)continue;
+      const upload=await uploadSelectedPages(map.file_id,chosen,settings.executionProvider as ContextProvider);
+      temporary.push({provider:settings.executionProvider as ContextProvider,fileId:upload.fileId});effectiveRefs.set(map.file_id,{fileId:upload.fileId,uri:upload.uri});
+     }
+    }
+   if(maps.length) {const latest=await authorize(id,req);if(!latest||latest.terms_version!==endpoint.terms_version||latest.file_access!==endpoint.file_access||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model||latest.structured_outputs!==endpoint.structured_outputs||latest.web_search!==endpoint.web_search)throw Error('Endpoint changed during page selection');}
+   return await withTrackedUsage({provider:settings.executionProvider,model,operation:'responses',logId,search:!!tools && choice!=='none'},async record=>{
    signal.throwIfAborted();
    trace('provider_request_started');
    if(settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') {
-    const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:refs.get(part.file_id)!.fileId,uri:refs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:!!tools && choice!=='none',timeout:300000,signal,onUsage:record});
+    const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:effectiveRefs.get(part.file_id)!.fileId,uri:effectiveRefs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:!!tools && choice!=='none',timeout:300000,signal,onUsage:record});
     trace('provider_response_received');return {kind:'native' as const,result};
    }
    const openai=settings.executionProvider==='openai';
    const target=openai?'https://api.openai.com/v1/responses':ollamaChatUrl();
-   const upstream=openai?{model,input,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false}:{model,stream:false,...(format?{format}:{}),messages:[...(body.instructions?[{role:'system',content:body.instructions}]:[]),{role:'user',content:body.input}]};
+   const effectiveTranslated=parts.map(part=>part.type==='input_file'?{type:'input_file',file_id:effectiveRefs.get(part.file_id)!.fileId}:part);
+   const effectiveInput=typeof body.input==='string'?body.input:[{role:'user',content:effectiveTranslated}];
+   const upstream=openai?{model,input:effectiveInput,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false}:{model,stream:false,...(format?{format}:{}),messages:[...(body.instructions?[{role:'system',content:body.instructions}]:[]),{role:'user',content:body.input}]};
    const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(upstream),redirect:'error',signal});
    trace('provider_headers_received',{http_status:r.status});
    if(!r.ok)throw new ProviderFailure(providerFailure('Execution',r.status,r.headers.get('x-request-id')));
    const result=await r.json();await record(result);trace('provider_response_received');return {kind:openai?'openai' as const:'ollama' as const,result};
    });
+   } finally {await Promise.all(temporary.map(file=>deleteContextFromProvider(file.provider,file.fileId).catch(()=>console.error('Could not delete temporary selected pages',{provider:file.provider}))));}
   })().then(value=>({ok:true as const,value}),error=>({ok:false as const,error}));
   try {
    const checked=await guardTask;stage='guard_decision';

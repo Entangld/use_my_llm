@@ -9,11 +9,14 @@ const endpoint={id:'endpoint',domain:'example.com',terms:'allow cats',terms_vers
 let authCalls=0, failAuth=false, statuses=[];
 let guard=async()=>({verdict:'allowed',reason:'ok'}), revoked=false;
 let checkFiles=async(_id,_access,ids)=>ids.map(id=>({id}));
+let mapsRows=[], selection=async()=>[1], deleted=[];
 const mock={
+ '../../../../../lib/context-map':{selectMapPages:(...args)=>selection(...args),selectDomainPages:(...args)=>selection(...args),uploadSelectedPages:async()=>({fileId:'selected-file',uri:null})},
+ '../../../../../lib/context-providers':{deleteContextFromProvider:async(...args)=>deleted.push(args)},
  '../../../../../lib/cost-tracking':{withTrackedUsage:async(_context,run)=>run(async()=>{})},
  '../../../../../lib/context-access':{parseFileInput:input=>typeof input==='string'?[{type:'input_text',text:input}]:input?.[0]?.content ?? null,readyFiles:async ids=>ids.map(id=>({id,size_bytes:100})),providerFile:async()=>({fileId:'provider-file',uri:null}),accessibleFiles:(id,access,ids)=>checkFiles(id,access,ids)},
  '../../../../../lib/common':{authorize:async()=>{authCalls++;if(failAuth&&authCalls===2)throw Error('database credentials should not appear');return endpoint},cors:()=>({}),originAllowed:()=>true},
- '../../../../../lib/db':{pool:{query:async()=>({rows:[],rowCount:1}),connect:async()=>({query:async sql=>{if(sql.startsWith('UPDATE uml_endpoints SET revoked'))revoked=true;return {rows:[],rowCount:1}},release:()=>{}})}},
+ '../../../../../lib/db':{pool:{query:async sql=>sql.startsWith('SELECT file_id,provider,model,page_count')?{rows:mapsRows,rowCount:mapsRows.length}:sql.startsWith('SELECT name,start_page,end_page,topics FROM uml_context_map_domains')?{rows:[{name:'Intro',start_page:1,end_page:1,topics:[]},{name:'Results',start_page:2,end_page:2,topics:[]}],rowCount:2}:sql.startsWith('SELECT page,info FROM uml_context_map_pages')?{rows:[{page:1,info:{summary:'one'}},{page:2,info:{summary:'two'}}],rowCount:2}:{rows:[],rowCount:1},connect:async()=>({query:async sql=>{if(sql.startsWith('UPDATE uml_endpoints SET revoked'))revoked=true;return {rows:[],rowCount:1}},release:()=>{}})}},
  '../../../../../lib/settings':{getSettings:async()=>({guardProvider:'openai',guardModel:'guard'})},
  '../../../../../lib/screening':{createLog:async()=>'log-123',updateLog:async()=>{},finishLog:async(_id,status,reason)=>statuses.push({status,reason}),screen:()=>guard(),providerFailure:()=>'',ProviderFailure:class extends Error{}},
  '../../../../../lib/providers':{available:()=>true,ollamaChatUrl:()=>''},
@@ -67,4 +70,23 @@ test('provider timeout returns 504 and marks activity failed before the platform
   const response=await api.POST(request(),params);const body=await response.json();
   assert.equal(response.status,504);assert.equal(body.error.code,'provider_timeout');assert.equal(statuses[0].status,'failed');assert.equal(statuses[0].reason,'Execution provider timed out');assert.ok(timeoutMs>0&&timeoutMs<=270000);
  } finally {AbortSignal.timeout=originalTimeout;globalThis.fetch=oldFetch;restore();}
+});
+
+test('mapped file selection runs alongside guard and sends only selected pages',async()=>{
+ authCalls=0;failAuth=false;statuses=[];deleted=[];endpoint.file_access='selected';mapsRows=[{file_id:'file-id',provider:'openai',model:'map-model',page_count:2}];const pending=deferred(),started=deferred();guard=()=>pending.promise;selection=async()=>{started.resolve();return [1]};const oldFetch=globalThis.fetch,restore=silence();let sent;
+ try {globalThis.fetch=async(_url,opts)=>{sent=JSON.parse(opts.body);return Response.json({id:'response',created_at:1,status:'completed',output:[]})};const response=api.POST(fileRequest(),params);await started.promise;await new Promise(resolve=>setImmediate(resolve));assert.equal(sent.input[0].content[1].file_id,'selected-file');pending.resolve({verdict:'allowed',reason:'ok'});assert.equal((await response).status,200);assert.deepEqual(deleted,[['openai','selected-file']]);}finally{endpoint.file_access='none';mapsRows=[];guard=async()=>({verdict:'allowed',reason:'ok'});selection=async()=>[1];globalThis.fetch=oldFetch;restore();}
+});
+test('mapped file selection never sees files denied by access checks',async()=>{
+ authCalls=0;failAuth=false;statuses=[];endpoint.file_access='selected';mapsRows=[{file_id:'file-id',provider:'openai',model:'map-model',page_count:2}];let called=false;selection=async()=>{called=true;return [1]};checkFiles=async()=>[];const restore=silence();
+ try {assert.equal((await api.POST(fileRequest(),params)).status,403);assert.equal(called,false);}finally{endpoint.file_access='none';mapsRows=[];checkFiles=async(_id,_access,ids)=>ids.map(id=>({id}));selection=async()=>[1];restore();}
+});
+test('a guard violation aborts in-flight mapped page selection',async()=>{
+ authCalls=0;failAuth=false;statuses=[];revoked=false;endpoint.file_access='selected';mapsRows=[{file_id:'file-id',provider:'openai',model:'map-model',page_count:2}];const pending=deferred(),started=deferred();guard=()=>pending.promise;let aborted=false;
+ selection=async(_provider,_model,_question,_pages,_log,signal)=>{started.resolve();return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(new DOMException('aborted','AbortError'));},{once:true}));};const restore=silence();
+ try {const response=api.POST(fileRequest(),params);await started.promise;pending.resolve({verdict:'violation',reason:'not permitted'});assert.equal((await response).status,403);assert.equal(aborted,true);assert.equal(revoked,true);}finally{endpoint.file_access='none';mapsRows=[];guard=async()=>({verdict:'allowed',reason:'ok'});selection=async()=>[1];restore();}
+});
+
+test('domain-mapped inference passes domains to selection and uses the selected PDF',async()=>{
+ authCalls=0;failAuth=false;statuses=[];endpoint.file_access='selected';mapsRows=[{file_id:'file-id',provider:'openai',model:'map-model',page_count:2,map_type:'domain'}];let selectedDomains;selection=async(_provider,_model,_question,domains)=>{selectedDomains=domains;return [2]};const oldFetch=globalThis.fetch,restore=silence();let sent;
+ try {globalThis.fetch=async(_url,opts)=>{sent=JSON.parse(opts.body);return Response.json({id:'response',created_at:1,status:'completed',output:[]})};assert.equal((await api.POST(fileRequest(),params)).status,200);assert.equal(selectedDomains[1].name,'Results');assert.equal(sent.input[0].content[1].file_id,'selected-file');}finally{endpoint.file_access='none';mapsRows=[];selection=async()=>[1];globalThis.fetch=oldFetch;restore();}
 });

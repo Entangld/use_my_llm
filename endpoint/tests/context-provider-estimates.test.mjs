@@ -7,6 +7,7 @@ const cost={};new Function('exports',compile('../lib/context-cost.ts'))(cost);
 const pool={query:async sql=>{
  if(sql.includes('FROM uml_context_files f'))return {rows:[{id:'f1',providers:[]}]};
  if(sql.includes('FROM uml_models m'))return {rows:[{provider:'openai',model:'a',inputPrice:1,longContextPricing:{mode:'none'}},{provider:'openai',model:'b',inputPrice:2,longContextPricing:{mode:'none'}}]};
+ if(sql.includes('FROM uml_context_maps m'))return {rows:[]};
  if(sql.includes('FROM uml_context_provider_counts'))return {rows:[{file_id:'f1',provider:'openai',count_model:'a',input_tokens:1000,error:null,counted_at:new Date()}]};
  throw Error(sql);
 }};

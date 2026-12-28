@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+const require=createRequire(import.meta.url);
+const compile=file=>ts.transpileModule(readFileSync(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const usage={};new Function('exports',compile('../lib/model-usage.ts'))(usage);
+const calls=[];const db={pool:{query:async(sql,args)=>{calls.push({sql,args});return sql.startsWith('SELECT')?{rows:[{inputPrice:1,outputPrice:2,longContextPricing:{mode:'none'}}]}:{rows:[]}}}};
+const api={};new Function('exports','require',compile('../lib/cost-tracking.ts'))(api,name=>name==='./db'?db:name==='./model-usage'?usage:require(name));
+test('usage callback receives the recorded cost estimate',async()=>{let estimate;await api.withTrackedUsage({provider:'openai',model:'test',operation:'context_talk',onEstimate:e=>{estimate=e}},record=>record({usage:{input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:0,cache_write_tokens:0}}}));assert.equal(estimate.estimatedCost,0.0012);assert.equal(estimate.complete,true);assert.ok(calls.some(c=>c.sql.startsWith('UPDATE uml_model_usage')));});
