@@ -75,7 +75,7 @@ test('context upload, provider synchronization and deletion work with PostgreSQL
   assert.equal((await access.accessibleFiles('two','selected',[id])).length, 0);
   const api = load('../app/e/[id]/v1/files/route.ts', {
    '../../../../../lib/common': { authorize: async (endpoint, req) => req.headers.get('authorization') === 'Bearer valid' ? {file_access: endpoint === 'one' ? 'selected' : 'none'} : null, cors: () => ({}), originAllowed: () => false },
-   '../../../../../lib/context-access': access, '../../../../../lib/db': db,
+   '../../../../../lib/context-access': access, '../../../../../lib/db': db, '../../../../../lib/context-files': contextFiles,
   });
   const fileParams={params:Promise.resolve({id:'one'})};
   assert.equal((await api.GET(new Request('http://localhost'),fileParams)).status,401);

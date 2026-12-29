@@ -66,3 +66,14 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}) {
  });
  return Response.json({scheduled:true},{status:202});
 }
+
+export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) {
+ if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
+ const {id}=await params;
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return Response.json({error:'Invalid file ID'},{status:400});
+ let body:unknown;try{body=await req.json()}catch{return Response.json({error:'Invalid request'},{status:400})}
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||typeof (body as {enabled?:unknown}).enabled!=='boolean')return Response.json({error:'Specify whether the map is enabled.'},{status:400});
+ const {rows}=await pool.query("UPDATE uml_context_maps SET enabled=$2 WHERE file_id=$1 AND status='ready' RETURNING enabled",[id,(body as {enabled:boolean}).enabled]);
+ if(!rows.length)return Response.json({error:'A completed file map was not found.'},{status:404});
+ return Response.json({enabled:rows[0].enabled});
+}

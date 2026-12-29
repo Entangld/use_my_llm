@@ -10,6 +10,7 @@ import { withTrackedUsage } from '../../../../../lib/cost-tracking';
 import { selectMapPages, selectDomainPages, uploadSelectedPages } from '../../../../../lib/context-map';
 import { deleteContextFromProvider } from '../../../../../lib/context-providers';
 import type { ContextProvider } from '../../../../../lib/context-files';
+import type { FileMapUsage } from '../../../../../lib/file-map-usage';
 type Context={params:Promise<{id:string}>};
 export const maxDuration=300;
 // Leave time inside Vercel's 300-second limit to record and return a timeout.
@@ -77,7 +78,7 @@ export async function POST(req:Request,{params}:Context){
  if(settings.executionProvider==='anthropic' && format==='json'){await finishLog(logId,'failed','JSON object mode is not supported for Anthropic');return fail('Use a JSON schema for structured output',400,headers)}
   stage='file_preparation';trace('file_preparation_started',{file_count:fileIds.length});
   const model=settings.executionModel;
-  const maps=fileIds.length?(await pool.query("SELECT file_id,provider,model,page_count,map_type FROM uml_context_maps WHERE file_id=ANY($1::uuid[]) AND status='ready'",[fileIds])).rows:[];
+  const maps=fileIds.length?(await pool.query("SELECT file_id,provider,model,page_count,map_type FROM uml_context_maps WHERE file_id=ANY($1::uuid[]) AND status='ready' AND enabled=true",[fileIds])).rows:[];
   const refs=new Map<string,{fileId:string;uri:string|null}>();
   if(fileIds.length && settings.executionProvider!=='ollama')for(const fileId of fileIds)refs.set(fileId,await providerFile(fileId,settings.executionProvider));
   if(fileIds.length){const latest=await authorize(id,req);if(!latest||latest.file_access!==endpoint.file_access||latest.terms_version!==endpoint.terms_version||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model){await finishLog(logId,'failed','Endpoint or file access changed before provider request');return fail('Endpoint or file access changed; retry the request',409,headers)}}
@@ -90,7 +91,7 @@ export async function POST(req:Request,{params}:Context){
   stage='guard_and_provider';trace('guard_started');
   const accessTask=(fileIds.length?accessibleFiles(id,endpoint.file_access,fileIds):Promise.resolve([])).then(files=>{
    const allowed=files.length===fileIds.length;trace('file_access_checked',{allowed,file_count:fileIds.length});
-   if(!allowed)controller.abort();return {ok:true as const,allowed};
+   if(!allowed)controller.abort();return {ok:true as const,allowed,files};
   },error=>{controller.abort();trace('file_access_check_failed');return {ok:false as const,error};});
   const guardTask=(async()=>{
    if(available(settings.guardProvider))await pool.query('UPDATE uml_logs SET guard_model=$2, guard_provider=$3 WHERE id=$1',[logId,settings.guardModel,settings.guardProvider]);
@@ -99,7 +100,7 @@ export async function POST(req:Request,{params}:Context){
   const executionTask=(async()=>{
    await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
    signal.throwIfAborted();
-   const effectiveRefs=new Map(refs);const temporary:{provider:ContextProvider;fileId:string}[]=[];
+   const effectiveRefs=new Map(refs);const temporary:{provider:ContextProvider;fileId:string}[]=[];const fileMapUsage:FileMapUsage[]=[];
    try {
     if(maps.length && settings.executionProvider!=='ollama') {
      const access=await accessTask;
@@ -110,24 +111,25 @@ export async function POST(req:Request,{params}:Context){
      for(const map of maps) {
       signal.throwIfAborted();
       if(!question.trim())continue;
-      if(!available(map.provider)||!['openai','anthropic','gemini'].includes(map.provider))throw Error('Page selection provider is unavailable');
       let chosen:number[];
       if((map.map_type==='domain'||map.map_type==='domain_v2')) {
        const domains=await pool.query('SELECT name,start_page,end_page,topics FROM uml_context_map_domains WHERE file_id=$1 ORDER BY start_page',[map.file_id]);
-       chosen=await selectDomainPages(map.provider,map.model,question,domains.rows,map.page_count,logId,signal);
+       chosen=await selectDomainPages(settings.executionProvider as ContextProvider,model,question,domains.rows,map.page_count,logId,signal);
       } else {
        const entries=await pool.query('SELECT page,info FROM uml_context_map_pages WHERE file_id=$1 ORDER BY page',[map.file_id]);
        if(entries.rowCount!==map.page_count)throw Error('Page map is incomplete');
-       chosen=await selectMapPages(map.provider,map.model,question,entries.rows,logId,signal);
+       chosen=await selectMapPages(settings.executionProvider as ContextProvider,model,question,entries.rows,logId,signal);
       }
       trace('page_selection_completed',{file_id:map.file_id,selected_pages:chosen.length,total_pages:map.page_count});
+      const usedWhole=!chosen.length||chosen.length===map.page_count;
+      fileMapUsage.push({fileId:map.file_id,filename:access.files.find(file=>file.id===map.file_id)?.filename??map.file_id,selectedPages:usedWhole?map.page_count:chosen.length,totalPages:map.page_count,usedWhole});
       if(!chosen.length||chosen.length===map.page_count)continue;
       const upload=await uploadSelectedPages(map.file_id,chosen,settings.executionProvider as ContextProvider);
       temporary.push({provider:settings.executionProvider as ContextProvider,fileId:upload.fileId});effectiveRefs.set(map.file_id,{fileId:upload.fileId,uri:upload.uri});
      }
     }
    if(maps.length) {const latest=await authorize(id,req);if(!latest||latest.terms_version!==endpoint.terms_version||latest.file_access!==endpoint.file_access||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model||latest.structured_outputs!==endpoint.structured_outputs||latest.web_search!==endpoint.web_search)throw Error('Endpoint changed during page selection');}
-   return await withTrackedUsage({provider:settings.executionProvider,model,operation:'responses',logId,search:!!tools && choice!=='none'},async record=>{
+   return await withTrackedUsage({provider:settings.executionProvider,model,operation:'responses',logId,search:!!tools && choice!=='none',fileMapUsage},async record=>{
    signal.throwIfAborted();
    trace('provider_request_started');
    if(settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') {

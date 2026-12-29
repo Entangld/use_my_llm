@@ -4,29 +4,29 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import ts from 'typescript';
 const require=createRequire(import.meta.url),source=ts.transpileModule(readFileSync(new URL('../app/api/context/[id]/talk/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-let selected=[1],tracked=[],deleted=[],nativeParts,allowed=true,mapPresent=true,partial=false,mapType='page';
+let selected=[1],tracked=[],trackedContexts=[],deleted=[],nativeParts,selectionModel,allowed=true,mapPresent=true,partial=false,mapType='page';
 const db={query:async sql=>{
- if(sql.startsWith('SELECT f.id'))return {rowCount:1};
- if(sql.startsWith('SELECT provider,model,page_count'))return {rowCount:mapPresent?1:0,rows:mapPresent?[{provider:'gemini',model:'mapper',page_count:2,map_type:mapType}]:[]};
+ if(sql.startsWith('SELECT f.id'))return {rowCount:1,rows:[{filename:'report.pdf'}]};
+ if(sql.startsWith('SELECT provider,model,page_count'))return {rowCount:mapPresent?1:0,rows:mapPresent?[{provider:'openai',model:'mapper',page_count:2,map_type:mapType}]:[]};
  if(sql.startsWith('SELECT name,start_page'))return {rowCount:2,rows:[{name:'One',start_page:1,end_page:1,topics:[]},{name:'Two',start_page:2,end_page:2,topics:[]}]};
  if(sql.startsWith('SELECT page,info'))return {rowCount:2,rows:[{page:1,info:{}},{page:2,info:{}}]};
  throw Error(sql);
 }};
 const mocks={
- '../../../../../lib/auth':{isAdmin:async()=>allowed},'../../../../../lib/db':{pool:db},'../../../../../lib/providers':{available:()=>true},
+ '../../../../../lib/auth':{isAdmin:async()=>allowed},'../../../../../lib/db':{pool:db},'../../../../../lib/providers':{available:provider=>provider!=='openai'},
  '../../../../../lib/context-access':{providerFile:async()=>({fileId:'full',uri:'full-uri'})},
- '../../../../../lib/context-map':{selectMapPages:async(_p,_m,_q,_pages,_id,_signal,onEstimate)=>{onEstimate({estimatedCost:0.01,complete:true,notes:[]});return selected},selectDomainPages:async(_p,_m,_q,_domains,_count,_id,_signal,onEstimate,onSelection)=>{onEstimate({estimatedCost:0.01,complete:true,notes:[]});onSelection(selected.length?[{domain:'One',name:'Revenue',start_page:1,end_page:1,rangeSource:'topic'}]:[]);return selected},uploadSelectedPages:async()=>({fileId:'partial',uri:'partial-uri'})},
+ '../../../../../lib/context-map':{selectMapPages:async(_p,_m,_q,_pages,_id,_signal,onEstimate)=>{selectionModel=[_p,_m];onEstimate({estimatedCost:0.01,complete:true,notes:[]});return selected},selectDomainPages:async(_p,_m,_q,_domains,_count,_id,_signal,onEstimate,onSelection)=>{selectionModel=[_p,_m];onEstimate({estimatedCost:0.01,complete:true,notes:[]});onSelection(selected.length?[{domain:'One',name:'Revenue',start_page:1,end_page:1,rangeSource:'topic'}]:[]);return selected},uploadSelectedPages:async()=>({fileId:'partial',uri:'partial-uri'})},
  '../../../../../lib/context-providers':{deleteContextFromProvider:async(...args)=>deleted.push(args)},
  '../../../../../lib/native-providers':{nativeGenerate:async(opts)=>{nativeParts=opts.fileParts;await opts.onUsage({});return {text:'A response'}}},
- '../../../../../lib/cost-tracking':{withTrackedUsage:async(ctx,fn)=>{tracked.push(ctx.operation);return fn(async()=>ctx.onEstimate?.({estimatedCost:0.02,complete:!partial,notes:partial?['Pricing unknown']:[]}))}},
+ '../../../../../lib/cost-tracking':{withTrackedUsage:async(ctx,fn)=>{tracked.push(ctx.operation);trackedContexts.push(ctx);return fn(async()=>ctx.onEstimate?.({estimatedCost:0.02,complete:!partial,notes:partial?['Pricing unknown']:[]}))}},
 };
 const api={};new Function('exports','require',source)(api,name=>name in mocks?mocks[name]:require(name));
 const params={params:Promise.resolve({id:'12f4eb24-a094-4da1-9ba5-c46d036af0ad'})};
 const request=body=>new Request('https://example.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'gemini',model:'answer',question:'What is this?',mode:'whole',...body})});
 test('whole-file answer uses full file and records its cost',async()=>{tracked=[];const r=await api.POST(request({}),params),data=await r.json();assert.equal(r.status,200);assert.equal(nativeParts[1].fileId,'full');assert.deepEqual(tracked,['context_talk']);assert.equal(data.cost.amount,0.02);assert.equal(data.cost.complete,true);});
-test('map answer adds selection and answer costs and cleans up selected PDF',async()=>{tracked=[];deleted=[];selected=[1];const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(r.status,200);assert.equal(nativeParts[1].fileId,'partial');assert.ok(Math.abs(data.cost.amount-0.03)<1e-10);assert.equal(data.cost.complete,true);assert.deepEqual(data.pages,[1]);assert.deepEqual(deleted,[['gemini','partial']]);});
-test('map fallback and incomplete prices are shown explicitly',async()=>{selected=[];partial=true;try{const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(data.usedWhole,true);assert.equal(data.cost.complete,false);assert.equal(nativeParts[1].fileId,'full');}finally{partial=false;selected=[1];}});
+test('map answer uses the selected model for page selection and records both costs',async()=>{tracked=[];trackedContexts=[];deleted=[];selected=[1];const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(r.status,200);assert.deepEqual(selectionModel,['gemini','answer']);assert.equal(nativeParts[1].fileId,'partial');assert.ok(Math.abs(data.cost.amount-0.03)<1e-10);assert.equal(data.cost.complete,true);assert.deepEqual(data.pages,[1]);assert.deepEqual(deleted,[['gemini','partial']]);assert.deepEqual(trackedContexts[0].fileMapUsage,[{fileId:'12f4eb24-a094-4da1-9ba5-c46d036af0ad',filename:'report.pdf',selectedPages:1,totalPages:2,usedWhole:false}]);});
+test('map fallback and incomplete prices are shown explicitly',async()=>{selected=[];partial=true;trackedContexts=[];try{const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(data.usedWhole,true);assert.equal(data.cost.complete,false);assert.equal(nativeParts[1].fileId,'full');assert.equal(trackedContexts[0].fileMapUsage[0].selectedPages,2);assert.equal(trackedContexts[0].fileMapUsage[0].usedWhole,true);}finally{partial=false;selected=[1];}});
 test('rejects missing map and unauthorized users',async()=>{mapPresent=false;try{assert.equal((await api.POST(request({mode:'map'}),params)).status,400);}finally{mapPresent=true}allowed=false;try{assert.equal((await api.POST(request({}),params)).status,401);}finally{allowed=true}});
 
-test('domain maps use domain selection and include its cost',async()=>{mapType='domain';try{const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(r.status,200);assert.deepEqual(data.pages,[1]);assert.ok(Math.abs(data.cost.amount-0.03)<1e-10);}finally{mapType='page';}});
+test('domain maps use the selected model and include selection cost',async()=>{mapType='domain';try{const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(r.status,200);assert.deepEqual(selectionModel,['gemini','answer']);assert.deepEqual(data.pages,[1]);assert.ok(Math.abs(data.cost.amount-0.03)<1e-10);}finally{mapType='page';}});
 test('topic-range maps use mapped selection',async()=>{mapType='domain_v2';try{const r=await api.POST(request({mode:'map'}),params),data=await r.json();assert.equal(r.status,200);assert.deepEqual(data.pages,[1]);assert.deepEqual(data.selectedTopics,[{domain:'One',name:'Revenue',start_page:1,end_page:1,rangeSource:'topic'}]);}finally{mapType='page';}});
