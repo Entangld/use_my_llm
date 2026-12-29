@@ -153,3 +153,9 @@ Endpoint capabilities (structured outputs, web search, and image generation) are
 ### Gateway errors for applications
 
 Gateway failures use an OpenAI-style JSON `error` object. Execution failures include `message`, `type`, `code`, and `request_id` (the gateway activity log ID). A schema that exceeds a provider's complexity limit returns `code: schema_too_complex` and guidance to reduce enums, optional fields, or alternatives. Other execution errors report a safe category and, when available, an upstream HTTP status or request ID. The gateway intentionally does not return raw provider messages, credentials, or private model identifiers. Image and request-validation failures return their existing error messages. Clients should inspect the response body on non-2xx responses.
+
+### File-specific execution models
+
+After updating an existing database, run `node scripts/migrate-context-file-model.mjs` from the `endpoint` directory (or run the complete `node scripts/migrate-all.mjs`). New installations include this table in `scripts/init-db.mjs`.
+
+In Context files, choose an available text model for a file, or leave it set to the endpoint execution model. The threshold defaults to 20% for newly selected file models. When the percentage of pages used from a file meets or exceeds its threshold, that file model handles the entire request, including other files with no override. Without an enabled map (or if page selection falls back to the whole file), usage is 100%. Page selection itself uses the endpoint execution model. When multiple files trigger overrides, the first applicable file in request order chooses the model for the whole request. The model must support the request's required capabilities. Prices and file-input estimates are informational; actual charges may also include output, guard, search, or file-map calls.

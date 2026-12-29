@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { accessibleFiles, readyFiles, parseFileInput, providerFile } from '../../../../../lib/context-access';
+import { resolveFileModel } from '../../../../../lib/file-model';
 import { authorize, cors, originAllowed } from '../../../../../lib/common';
 import { pool } from '../../../../../lib/db';
 import { getSettings } from '../../../../../lib/settings';
@@ -15,6 +16,7 @@ type Context={params:Promise<{id:string}>};
 export const maxDuration=300;
 // Leave time inside Vercel's 300-second limit to record and return a timeout.
 const REQUEST_BUDGET_MS=270_000;
+class FileModelConflict extends Error {}
 const fail=(message:string,status:number,headers:HeadersInit={})=>Response.json({error:{message,type:status===401?'authentication_error':'invalid_request_error'}},{status,headers});
 async function allowedCors(req:Request,id:string) {
  const origin=req.headers.get('origin');
@@ -55,6 +57,12 @@ export async function POST(req:Request,{params}:Context){
  if(!parts||(body.instructions!==undefined&&typeof body.instructions!=='string')){const reason='Unsupported input; use text and authorized file IDs';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  const fileIds=[...new Set(parts.flatMap(part=>part.type==='input_file'?[part.file_id]:[]))];
  if(fileIds.length){const files=await readyFiles(fileIds);if(endpoint.file_access==='none'||endpoint.execution_provider==='ollama'||files.length!==fileIds.length||parts.reduce((sum,part)=>sum+(part.type==='input_file'?(files.find(file=>file.id===part.file_id)?.size_bytes??0):0),0)>=50000000){const reason='File inputs are disabled, files are unavailable, or the 50 MB total limit is exceeded';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}}
+ let assignments: {file_id:string;provider:string;model:string;threshold_percent:number|null}[]=[];
+ if(fileIds.length){
+  const accessible=await accessibleFiles(id,endpoint.file_access,fileIds);
+  if(accessible.length!==fileIds.length){const reason='Files are unavailable';await finishLog(logId,'failed',reason);return fail(reason,403,headers)}
+  assignments=(await pool.query('SELECT file_id,provider,model,threshold_percent FROM uml_context_file_models WHERE file_id=ANY($1::uuid[])',[fileIds])).rows;
+ }
  let format:unknown=undefined;const text=body.text as {format?:{type?:string,schema?:unknown}}|undefined;
  if(text?.format && text.format.type!=='text' && !settings.structuredOutputs){const reason='Structured outputs are not enabled';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  if(text?.format){if(text.format.type==='json_schema'&&text.format.schema)format=text.format.schema;else if(text.format.type==='json_object')format='json';else if(text.format.type!=='text'){await finishLog(logId,'failed','Unsupported output format');return fail('Unsupported output format',400,headers)}}
@@ -72,15 +80,10 @@ export async function POST(req:Request,{params}:Context){
  if(choice!==undefined && (!tools || !validChoice)){
   const reason='Unsupported tool choice';await finishLog(logId,'failed',reason);return fail(reason,400,headers);
  }
- if ((settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') && tools && choice!==undefined && choice!=='auto' && choice!=='none'){await finishLog(logId,'failed','This provider supports only auto or none for web search');return fail('This provider supports only auto or none for web search',400,headers)}
  if(!available(settings.guardProvider)){await updateLog(logId,'guard_error','Guard provider is not configured');await finishLog(logId,'failed','Guard provider is not configured');return fail('Screening unavailable; request blocked',503,headers)}
- if(!available(settings.executionProvider)){await finishLog(logId,'failed','Execution provider is not configured');return fail('Execution provider is not configured',503,headers)}
- if(settings.executionProvider==='anthropic' && format==='json'){await finishLog(logId,'failed','JSON object mode is not supported for Anthropic');return fail('Use a JSON schema for structured output',400,headers)}
   stage='file_preparation';trace('file_preparation_started',{file_count:fileIds.length});
-  const model=settings.executionModel;
+  const mapModel=settings.executionModel;
   const maps=fileIds.length?(await pool.query("SELECT file_id,provider,model,page_count,map_type FROM uml_context_maps WHERE file_id=ANY($1::uuid[]) AND status='ready' AND enabled=true",[fileIds])).rows:[];
-  const refs=new Map<string,{fileId:string;uri:string|null}>();
-  if(fileIds.length && settings.executionProvider!=='ollama')for(const fileId of fileIds)refs.set(fileId,await providerFile(fileId,settings.executionProvider));
   if(fileIds.length){const latest=await authorize(id,req);if(!latest||latest.file_access!==endpoint.file_access||latest.terms_version!==endpoint.terms_version||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model){await finishLog(logId,'failed','Endpoint or file access changed before provider request');return fail('Endpoint or file access changed; retry the request',409,headers)}}
   trace('file_preparation_completed',{file_count:fileIds.length});
   const remaining=deadline-Date.now();
@@ -98,9 +101,8 @@ export async function POST(req:Request,{params}:Context){
    return screen(body,settings,logId,deadlineSignal);
   })().then(verdict=>{trace('guard_completed',{verdict:verdict.verdict});if(verdict.verdict==='violation')controller.abort();return {ok:true as const,verdict};},error=>{controller.abort();return {ok:false as const,error};});
   const executionTask=(async()=>{
-   await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
    signal.throwIfAborted();
-   const effectiveRefs=new Map(refs);const temporary:{provider:ContextProvider;fileId:string}[]=[];const fileMapUsage:FileMapUsage[]=[];
+   const effectiveRefs=new Map<string,{fileId:string;uri:string|null}>();const selectedPages=new Map<string,number[]>();const temporary:{provider:ContextProvider;fileId:string}[]=[];const fileMapUsage:FileMapUsage[]=[];
    try {
     if(maps.length && settings.executionProvider!=='ollama') {
      const access=await accessTask;
@@ -114,21 +116,36 @@ export async function POST(req:Request,{params}:Context){
       let chosen:number[];
       if((map.map_type==='domain'||map.map_type==='domain_v2')) {
        const domains=await pool.query('SELECT name,start_page,end_page,topics FROM uml_context_map_domains WHERE file_id=$1 ORDER BY start_page',[map.file_id]);
-       chosen=await selectDomainPages(settings.executionProvider as ContextProvider,model,question,domains.rows,map.page_count,logId,signal);
+       chosen=await selectDomainPages(settings.executionProvider as ContextProvider,mapModel,question,domains.rows,map.page_count,logId,signal);
       } else {
        const entries=await pool.query('SELECT page,info FROM uml_context_map_pages WHERE file_id=$1 ORDER BY page',[map.file_id]);
        if(entries.rowCount!==map.page_count)throw Error('Page map is incomplete');
-       chosen=await selectMapPages(settings.executionProvider as ContextProvider,model,question,entries.rows,logId,signal);
+       chosen=await selectMapPages(settings.executionProvider as ContextProvider,mapModel,question,entries.rows,logId,signal);
       }
       trace('page_selection_completed',{file_id:map.file_id,selected_pages:chosen.length,total_pages:map.page_count});
       const usedWhole=!chosen.length||chosen.length===map.page_count;
       fileMapUsage.push({fileId:map.file_id,filename:access.files.find(file=>file.id===map.file_id)?.filename??map.file_id,selectedPages:usedWhole?map.page_count:chosen.length,totalPages:map.page_count,usedWhole});
       if(!chosen.length||chosen.length===map.page_count)continue;
-      const upload=await uploadSelectedPages(map.file_id,chosen,settings.executionProvider as ContextProvider);
-      temporary.push({provider:settings.executionProvider as ContextProvider,fileId:upload.fileId});effectiveRefs.set(map.file_id,{fileId:upload.fileId,uri:upload.uri});
+      selectedPages.set(map.file_id,chosen);
      }
     }
    if(maps.length) {const latest=await authorize(id,req);if(!latest||latest.terms_version!==endpoint.terms_version||latest.file_access!==endpoint.file_access||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model||latest.structured_outputs!==endpoint.structured_outputs||latest.web_search!==endpoint.web_search)throw Error('Endpoint changed during page selection');}
+   const usage=new Map(fileMapUsage.map(item=>[item.fileId,item.selectedPages/item.totalPages*100]));
+   const current=fileIds.length?(await pool.query('SELECT file_id,provider,model,threshold_percent FROM uml_context_file_models WHERE file_id=ANY($1::uuid[])',[fileIds])).rows:[];
+   const signature=(rows:typeof assignments)=>JSON.stringify([...rows].sort((a,b)=>a.file_id.localeCompare(b.file_id)));
+   if(signature(current)!==signature(assignments))throw new FileModelConflict('File settings changed; retry the request');
+   const selected=resolveFileModel(assignments,usage,{provider:settings.executionProvider,model:mapModel},fileIds);
+   settings.executionProvider=selected.provider as typeof settings.executionProvider;settings.executionModel=selected.model;
+   const model=settings.executionModel;
+   if(!available(settings.executionProvider))throw new FileModelConflict('The selected file model is unavailable; contact the endpoint owner.');
+   if(settings.executionProvider==='anthropic' && format==='json')throw new FileModelConflict('The selected file model cannot use this output format.');
+   if((settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') && tools && choice!==undefined && choice!=='auto' && choice!=='none')throw new FileModelConflict('The selected file model cannot use this tool choice.');
+   await pool.query('UPDATE uml_logs SET execution_model=$2, execution_provider=$3 WHERE id=$1',[logId,model,settings.executionProvider]);
+   for(const fileId of fileIds){
+    signal.throwIfAborted();const pages=selectedPages.get(fileId);
+    if(pages){const upload=await uploadSelectedPages(fileId,pages,settings.executionProvider as ContextProvider);temporary.push({provider:settings.executionProvider as ContextProvider,fileId:upload.fileId});effectiveRefs.set(fileId,{fileId:upload.fileId,uri:upload.uri});}
+    else effectiveRefs.set(fileId,await providerFile(fileId,settings.executionProvider as ContextProvider));
+   }
    return await withTrackedUsage({provider:settings.executionProvider,model,operation:'responses',logId,search:!!tools && choice!=='none',fileMapUsage},async record=>{
    signal.throwIfAborted();
    trace('provider_request_started');
@@ -165,7 +182,7 @@ export async function POST(req:Request,{params}:Context){
    if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before response');return fail('Key revoked',403,headers)}
    if(currentEndpoint.terms_version!==endpoint.terms_version||currentEndpoint.execution_provider!==endpoint.execution_provider||currentEndpoint.execution_model!==endpoint.execution_model||currentEndpoint.structured_outputs!==endpoint.structured_outputs||currentEndpoint.web_search!==endpoint.web_search||currentEndpoint.file_access!==endpoint.file_access){await finishLog(logId,'failed','Endpoint settings changed during screening');return fail('Endpoint settings changed; retry the request',409,headers)}
    stage='provider_request';const execution=await executionTask;
-   if(!execution.ok)throw execution.error;
+   if(!execution.ok){if(execution.error instanceof FileModelConflict){await finishLog(logId,'failed',execution.error.message);return fail(execution.error.message,409,headers)}throw execution.error;}
    stage='finalize';const {kind,result}=execution.value;
    if(kind==='native'){
     await finishLog(logId,'succeeded');

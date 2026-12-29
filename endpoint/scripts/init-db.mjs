@@ -49,6 +49,8 @@ CREATE INDEX IF NOT EXISTS uml_logs_created_at_idx ON uml_logs(created_at DESC);
 await pool.query(await readFile(new URL('./model-usage-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-access-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./context-file-model-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./context-file-model-threshold-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-metadata-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-provider-counts-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-maps-schema.sql', import.meta.url), 'utf8'));

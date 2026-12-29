@@ -11,7 +11,7 @@ const pool={query:async sql=>{
  if(sql.includes('FROM uml_context_provider_counts'))return {rows:[{file_id:'f1',provider:'openai',count_model:'a',input_tokens:1000,error:null,counted_at:new Date()}]};
  throw Error(sql);
 }};
-const mocks={'node:crypto':{randomUUID:()=>''},'../../../lib/auth':{isAdmin:async()=>true},'../../../lib/db':{pool},'../../../lib/context-files':{},'../../../lib/context-cost':cost,'../../../lib/providers':{providerAvailability:()=>({openai:true})}};
+const mocks={'node:crypto':{randomUUID:()=>''},'../../../lib/auth':{isAdmin:async()=>true},'../../../lib/db':{pool},'../../../lib/context-files':{displayUniqueFilenames:files=>files},'../../../lib/context-cost':cost,'../../../lib/providers':{providerAvailability:()=>({openai:true})}};
 const api={};new Function('exports','require',compile('../app/api/context/route.ts'))(api,name=>{if(name in mocks)return mocks[name];throw Error(name)});
 test('provider count is shared while each model uses its own input price',async()=>{
  const response=await api.GET(new Request('https://example.com'));const result=await response.json();const [a,b]=result.files[0].model_estimates;

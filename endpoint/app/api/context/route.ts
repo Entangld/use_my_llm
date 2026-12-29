@@ -7,7 +7,7 @@ import { providerAvailability } from '../../../lib/providers';
 
 export async function GET(req: Request) {
  if (!await isAdmin(req.headers)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
- const { rows } = await pool.query(`SELECT f.id, f.filename, f.size_bytes, f.status, f.created_at, f.page_count,
+ const { rows } = await pool.query(`SELECT f.id, f.filename, f.size_bytes, f.status, f.created_at, f.page_count, (SELECT json_build_object('provider',fm.provider,'model',fm.model,'thresholdPercent',fm.threshold_percent) FROM uml_context_file_models fm WHERE fm.file_id=f.id) AS file_model,
   COALESCE((SELECT json_agg(json_build_object('provider', p.provider, 'fileId', p.provider_file_id, 'expiresAt', p.expires_at, 'uploadedAt', p.uploaded_at)) FROM uml_context_provider_files p WHERE p.file_id=f.id), '[]'::json) AS providers
   FROM uml_context_files f ORDER BY f.created_at DESC`);
  const models = await pool.query(`SELECT m.provider,m.model,m.input_price::float8 AS "inputPrice",m.long_context_pricing AS "longContextPricing" FROM uml_models m WHERE m.kind='text' ORDER BY m.provider,m.model`);
