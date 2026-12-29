@@ -16,3 +16,11 @@ test('PDF file references use each native provider format',async()=>{
   assert.deepEqual(seen[1].body.contents[0].parts[1],{fileData:{mimeType:'application/pdf',fileUri:fileParts[1].uri}});
  } finally {globalThis.fetch=original;}
 });
+
+test('Anthropic marks only requested document blocks for caching',async()=>{
+ const original=globalThis.fetch;let body;
+ try {globalThis.fetch=async(_url,options)=>{body=JSON.parse(options.body);return Response.json({content:[{type:'text',text:'ok'}],stop_reason:'end_turn'})};
+  await exportsObj.nativeGenerate({provider:'anthropic',model:'test',input:'next page',fileParts:[{fileId:'file_123',uri:null,cache:true},{text:'next page'}],timeout:1000});
+  assert.deepEqual(body.messages[0].content,[{type:'document',source:{type:'file',file_id:'file_123'},cache_control:{type:'ephemeral'}},{type:'text',text:'next page'}]);
+ } finally {globalThis.fetch=original;}
+});

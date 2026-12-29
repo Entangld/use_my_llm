@@ -17,8 +17,14 @@ const migrations = [
   'migrate-image-generation.mjs',
   'migrate-log-index.mjs',
   'migrate-context.mjs',
+  'migrate-context-file-model.mjs',
+  'migrate-context-file-model-threshold.mjs',
   'migrate-context-metadata.mjs',
   'migrate-context-provider-counts.mjs',
+  'migrate-context-maps.mjs',
+  'migrate-context-domain-maps.mjs',
+  'migrate-context-map-enabled.mjs',
+  'migrate-context-map-activity.mjs',
   'migrate-context-access.mjs',
 ];
 const directory = fileURLToPath(new URL('.', import.meta.url));

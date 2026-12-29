@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+const require=createRequire(import.meta.url),source=ts.transpileModule(readFileSync(new URL('../app/api/context/[id]/map/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+let allowed=true,found=true,lastArgs;
+const mocks={'next/server':{after:()=>{}},'../../../../../lib/auth':{isAdmin:async()=>allowed},'../../../../../lib/db':{pool:{query:async(_sql,args)=>{lastArgs=args;return {rows:found?[{enabled:args[1]}]:[]}}}},'../../../../../lib/providers':{available:()=>true},'../../../../../lib/context-map':{},'../../../../../lib/context-access':{},'../../../../../lib/context-map-errors':{}};
+const api={};new Function('exports','require',source)(api,name=>name in mocks?mocks[name]:require(name));
+const params={params:Promise.resolve({id:'12f4eb24-a094-4da1-9ba5-c46d036af0ad'})};
+const request=body=>new Request('https://example.com',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+test('updates the enabled setting for a completed map',async()=>{const r=await api.PATCH(request({enabled:false}),params);assert.equal(r.status,200);assert.deepEqual(await r.json(),{enabled:false});assert.equal(lastArgs[1],false);});
+test('rejects invalid input, missing maps, and unauthorized requests',async()=>{assert.equal((await api.PATCH(request({enabled:'false'}),params)).status,400);found=false;try{assert.equal((await api.PATCH(request({enabled:true}),params)).status,404);}finally{found=true}allowed=false;try{assert.equal((await api.PATCH(request({enabled:true}),params)).status,401);}finally{allowed=true}});

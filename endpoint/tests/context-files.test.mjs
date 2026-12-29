@@ -9,7 +9,7 @@ function load(path) {
  new Function('exports', source)(exports);
  return exports;
 }
-const { validChunk, validFilename, CHUNK_SIZE } = load('../lib/context-files.ts');
+const { validChunk, validFilename, uniqueFilename, displayUniqueFilenames, CHUNK_SIZE } = load('../lib/context-files.ts');
 const { uploadContextToProvider, contextFileExists, deleteContextFromProvider } = load('../lib/context-providers.ts');
 
 test('validates PDF names, chunk sizes, indexes and PDF signature', () => {
@@ -22,6 +22,22 @@ test('validates PDF names, chunk sizes, indexes and PDF signature', () => {
  assert.equal(validChunk(Buffer.from('bad header'), 0, 10), false);
  assert.equal(validChunk(Buffer.from('last'), 2, pdf.length), false);
  assert.equal(validChunk(Buffer.from('too short'), 0, pdf.length), false);
+});
+
+test('adds an available index before the PDF extension', () => {
+ assert.equal(uniqueFilename('report.pdf', []),'report.pdf');
+ assert.equal(uniqueFilename('report.pdf', ['report.pdf','report (2).pdf']),'report (3).pdf');
+ assert.equal(uniqueFilename('report.PDF', ['report.PDF']),'report (2).PDF');
+ const longName='x'.repeat(251)+'.pdf';
+ const result=uniqueFilename(longName,[longName]);
+ assert.equal(result.length,255);
+ assert.ok(validFilename(result));
+});
+
+test('labels older duplicate files without colliding with existing names', () => {
+ const files=[{id:'2',filename:'report.pdf',created_at:'2026-01-02'},{id:'1',filename:'report.pdf',created_at:'2026-01-01'},{id:'3',filename:'report (2).pdf',created_at:'2026-01-03'}];
+ assert.deepEqual(displayUniqueFilenames(files).map(file=>file.filename),['report (3).pdf','report.pdf','report (2).pdf']);
+ assert.equal(files[0].filename,'report.pdf');
 });
 
 test('uploads PDFs to OpenAI and Anthropic with their file API options', async () => {
