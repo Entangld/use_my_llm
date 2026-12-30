@@ -269,7 +269,14 @@ export default function Home() {
   const termsReview = useTermsReviewDialog();
   const [tab, setTab] = useState<ConsoleTab>("endpoints");
   useEffect(() => {
-    try {
+    const url = new URL(window.location.href);
+    const requested = url.searchParams.get("tab");
+    if (requested && consoleTabs.includes(requested as ConsoleTab)) {
+      setTab(requested as ConsoleTab);
+      try { sessionStorage.setItem("usemyllm-console-tab", requested); } catch { /* Storage is optional. */ }
+      url.searchParams.delete("tab");
+      window.history.replaceState(window.history.state, "", url);
+    } else try {
       const saved = sessionStorage.getItem("usemyllm-console-tab");
       if (saved && consoleTabs.includes(saved as ConsoleTab)) setTab(saved as ConsoleTab);
     } catch { /* Storage may be unavailable; keep the default tab. */ }

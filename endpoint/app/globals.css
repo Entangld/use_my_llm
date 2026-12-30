@@ -368,6 +368,28 @@ p.console-accent {
     background: var(--card);
     color: var(--ink);
 }
+.context-talk-panel { color: var(--ink); }
+.context-talk-markdown { line-height: 1.6; overflow-wrap: anywhere; }
+.context-talk-markdown > * + * { margin-top: .75em; }
+.context-talk-markdown h1, .context-talk-markdown h2, .context-talk-markdown h3, .context-talk-markdown h4 { font-weight: 700; line-height: 1.3; }
+.context-talk-markdown h1 { font-size: 1.5em; }
+.context-talk-markdown h2 { font-size: 1.3em; }
+.context-talk-markdown h3 { font-size: 1.15em; }
+.context-talk-markdown ul, .context-talk-markdown ol { padding-left: 1.5em; }
+.context-talk-markdown ul { list-style: disc; }
+.context-talk-markdown ol { list-style: decimal; }
+.context-talk-markdown li > ul, .context-talk-markdown li > ol { margin-top: .25em; }
+.context-talk-markdown blockquote { border-left: 3px solid var(--border); padding-left: 1em; color: var(--muted); }
+.context-talk-markdown a { color: var(--secondary); text-decoration: underline; text-underline-offset: 2px; }
+.context-talk-markdown code { background: var(--surface); border-radius: 4px; padding: .1em .3em; font-size: .9em; }
+.context-talk-markdown pre { overflow-x: auto; background: var(--surface); border-radius: 8px; padding: 1em; }
+.context-talk-markdown pre code { background: transparent; padding: 0; }
+.context-talk-table { overflow-x: auto; }
+.context-talk-markdown table { border-collapse: collapse; min-width: 100%; }
+.context-talk-markdown th, .context-talk-markdown td { border: 1px solid var(--border); padding: .45em .65em; text-align: left; }
+.context-talk-markdown th { background: var(--surface); font-weight: 700; }
+.context-talk-markdown hr { border: 0; border-top: 1px solid var(--border); }
+.context-talk-filename { width: fit-content; max-width: 100%; padding: 2px 6px; border-radius: 4px; background: #fdd002; color: #171717; font-weight: 700; overflow-wrap: anywhere; }
 
 .context-file-map {
     position: relative;
@@ -1199,6 +1221,8 @@ p.console-accent {
     .console-accent {
         color: #fdd002;
     }
+    .context-talk-filename { background: transparent; color: #fdd002; padding-left: 0; padding-right: 0; }
+    .context-talk-panel :is(select, textarea) { background-color: var(--field); }
     .release-available {
         color: #fdd002;
         background: transparent;
@@ -1265,7 +1289,7 @@ p.console-accent {
     border-radius: 12px;
     background: var(--surface);
 }
-.console-tabs button {
+.console-tabs button, .console-tabs a {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1279,14 +1303,14 @@ p.console-accent {
     text-align: left;
     cursor: pointer;
 }
-.console-tabs button:hover {
+.console-tabs button:hover, .console-tabs a:hover {
     background: var(--field);
 }
-.console-tabs button[aria-selected="true"] {
+.console-tabs button[aria-selected="true"], .console-tabs a[aria-current="page"] {
     background: #fdd002;
     color: #171717;
 }
-.console-tabs button:focus-visible,
+.console-tabs button:focus-visible, .console-tabs a:focus-visible,
 .console-workspace-content [role="tabpanel"]:focus-visible {
     outline: 3px solid var(--secondary);
     outline-offset: 2px;
