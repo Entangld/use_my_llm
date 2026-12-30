@@ -23,7 +23,7 @@ export async function POST(req:Request,{params}:Context) {
  let body:Record<string,unknown>;try{body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error()}catch{return fail('Expected a JSON object',400,headers)}
  if(Object.keys(body).some(k=>!['model','prompt','n'].includes(k))||typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>32000||(body.n!==undefined&&body.n!==1))return fail('Provide a prompt and request one image; other image options are not supported',400,headers);
  const shared=await getSettings(),settings={...shared,terms:endpoint.terms??'',termsVersion:endpoint.terms_version};
- const logId=await createLog(endpoint,{...body,operation:'image_generation'},settings);
+ const logId=await createLog(endpoint,{...body,operation:'image_generation'},settings,'image');
  if(!settings.terms.trim()||!settings.termsVersion){await updateLog(logId,'guard_error','Usage terms are not configured');await finishLog(logId,'failed','Usage terms are not configured');return fail('Endpoint is not ready; contact the endpoint owner',503,headers)}
  let verdict:{verdict:string;reason:string};
  try {await pool.query('UPDATE uml_logs SET guard_model=$2,guard_provider=$3 WHERE id=$1',[logId,settings.guardModel,settings.guardProvider]);verdict=await screen(body,settings,logId)}

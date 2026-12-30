@@ -4,9 +4,9 @@ import type { Settings } from './settings';
 import { available, ollamaChatUrl } from './providers';
 import { nativeGenerate } from './native-providers';
 import { withTrackedUsage } from './cost-tracking';
-export async function createLog(endpoint:{id:string,domain:string},body:unknown,settings:Settings) {
+export async function createLog(endpoint:{id:string,domain:string},body:unknown,settings:Settings,requestType:'text'|'image'='text') {
  const id=randomUUID();
- await pool.query('INSERT INTO uml_logs(id,endpoint_id,domain,request,verdict,reason,terms_version,request_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,endpoint.id,endpoint.domain,JSON.stringify(body),'pending','Request in progress',settings.termsVersion,'pending']);
+ await pool.query('INSERT INTO uml_logs(id,endpoint_id,domain,request,verdict,reason,terms_version,request_status,request_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,endpoint.id,endpoint.domain,JSON.stringify(body),'pending','Request in progress',settings.termsVersion,'pending',requestType]);
  return id;
 }
 export async function updateLog(id:string,verdict:string,reason:string) {

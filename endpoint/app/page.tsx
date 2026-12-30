@@ -12,6 +12,8 @@ import EndpointCreatedDialog from "./components/EndpointCreatedDialog";
 import EndpointFavicon from "./components/EndpointFavicon";
 import { useTermsReviewDialog } from "./components/TermsReviewDialog";
 const client = createAuthClient();
+const consoleTabs = ["endpoints", "guard", "context", "models", "activity"] as const;
+type ConsoleTab = typeof consoleTabs[number];
 type Endpoint = {
   id: string;
   domain: string;
@@ -265,7 +267,17 @@ function EndpointTerms({
 export default function Home() {
   const { data: session, isPending } = client.useSession();
   const termsReview = useTermsReviewDialog();
-  const [tab, setTab] = useState<"endpoints" | "guard" | "context" | "models" | "activity">("endpoints");
+  const [tab, setTab] = useState<ConsoleTab>("endpoints");
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("usemyllm-console-tab");
+      if (saved && consoleTabs.includes(saved as ConsoleTab)) setTab(saved as ConsoleTab);
+    } catch { /* Storage may be unavailable; keep the default tab. */ }
+  }, []);
+  function selectTab(next: ConsoleTab) {
+    setTab(next);
+    try { sessionStorage.setItem("usemyllm-console-tab", next); } catch { /* Tab navigation still works without storage. */ }
+  }
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [domain, setDomain] = useState(""),
@@ -480,7 +492,7 @@ export default function Home() {
           <div className="console-workspace">
             <label className="console-mobile-nav">
               <span>Console section</span>
-              <select className="select select-bordered w-full" value={tab} onChange={event => setTab(event.target.value as typeof tab)} aria-controls={`console-panel-${tab}`}>
+              <select className="select select-bordered w-full" value={tab} onChange={event => selectTab(event.target.value as ConsoleTab)} aria-controls={`console-panel-${tab}`}>
                 <option value="endpoints">Endpoints</option>
                 <option value="guard">Guard</option>
                 <option value="context">Context files</option>
@@ -489,7 +501,7 @@ export default function Home() {
               </select>
             </label>
             <div role="tablist" aria-label="Console sections" aria-orientation="vertical" className="console-tabs" onKeyDown={event => {
-              const tabs = ["endpoints", "guard", "context", "models", "activity"] as const;
+              const tabs = consoleTabs;
               const current = tabs.indexOf(tab);
               let next = current;
               if (event.key === "ArrowDown") next = (current + 1) % tabs.length;
@@ -497,7 +509,7 @@ export default function Home() {
               else if (event.key === "Home") next = 0;
               else if (event.key === "End") next = tabs.length - 1;
               else return;
-              event.preventDefault(); setTab(tabs[next]);
+              event.preventDefault(); selectTab(tabs[next]);
               (event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
             }}>
               {([
@@ -506,7 +518,7 @@ export default function Home() {
                 { id: "context", label: "Context files", Icon: FiFileText },
                 { id: "models", label: "Models", Icon: FiCpu },
                 { id: "activity", label: "Activity", Icon: FiActivity },
-              ] as const).map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`console-tab-${id}`} aria-selected={tab === id} aria-controls={`console-panel-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon aria-hidden="true" />{label}</button>)}
+              ] as const).map(({ id, label, Icon }) => <button key={id} type="button" role="tab" id={`console-tab-${id}`} aria-selected={tab === id} aria-controls={`console-panel-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => selectTab(id)}><Icon aria-hidden="true" />{label}</button>)}
             </div>
             <div className="console-workspace-content">
               <div role="tabpanel" id="console-panel-endpoints" aria-label="Endpoints" hidden={tab !== "endpoints"} tabIndex={0}>

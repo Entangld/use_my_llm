@@ -57,5 +57,6 @@ await pool.query(await readFile(new URL('./context-maps-schema.sql', import.meta
 await pool.query(await readFile(new URL('./context-domain-maps-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-map-enabled-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-map-activity-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./activity-request-type-schema.sql', import.meta.url), 'utf8'));
 await pool.end();
 console.log('Better Auth and application tables initialized.');

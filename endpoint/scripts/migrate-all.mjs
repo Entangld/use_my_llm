@@ -25,6 +25,7 @@ const migrations = [
   'migrate-context-domain-maps.mjs',
   'migrate-context-map-enabled.mjs',
   'migrate-context-map-activity.mjs',
+  'migrate-activity-request-type.mjs',
   'migrate-context-access.mjs',
 ];
 const directory = fileURLToPath(new URL('.', import.meta.url));
