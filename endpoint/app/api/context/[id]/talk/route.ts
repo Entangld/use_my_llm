@@ -9,6 +9,7 @@ import {readOpenAIStream} from '../../../../../lib/provider-stream';
 import {withTrackedUsage,type UsageEstimate} from '../../../../../lib/cost-tracking';
 import type {ContextProvider} from '../../../../../lib/context-files';
 import type {FileMapUsage} from '../../../../../lib/file-map-usage';
+import {describeTalkFailure,type TalkStage} from '../../../../../lib/context-talk-errors';
 export const maxDuration=300;
 type Params={params:Promise<{id:string}>};
 const validId=(id:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
@@ -45,6 +46,7 @@ async function handle(req:Request,{params}:Params,onText?:(text:string)=>Promise
  const estimates:UsageEstimate[]=[];const recordEstimate=(estimate:UsageEstimate)=>estimates.push(estimate);
  const signal=AbortSignal.any([req.signal,AbortSignal.timeout(270000),...(cancelSignal?[cancelSignal]:[])]);
  let temporary:string|null=null,pages:number[]|null=null,usedWhole=mode==='whole',selectedTopics:SelectedTopic[]|null=null,fileMapUsage:FileMapUsage[]|undefined;
+ const startedAt=Date.now();let stage:TalkStage='load_map';
  try {
   let ref:{fileId:string;uri:string|null};
   if(mode==='map') {
@@ -52,6 +54,7 @@ async function handle(req:Request,{params}:Params,onText?:(text:string)=>Promise
    const mapped=await pool.query("SELECT provider,model,page_count,map_type FROM uml_context_maps WHERE file_id=$1 AND status='ready'",[id]);
    if(!mapped.rowCount)return Response.json({error:'Create a page map for this file first.'},{status:400});
    const map=mapped.rows[0];
+   stage='select_pages';
    if((map.map_type==='domain'||map.map_type==='domain_v2')) {
     const domains=await pool.query('SELECT name,start_page,end_page,topics FROM uml_context_map_domains WHERE file_id=$1 ORDER BY start_page',[id]);
     pages=await selectDomainPages(provider as ContextProvider,model,prompt,domains.rows,map.page_count,undefined,signal,recordEstimate,topics=>{selectedTopics=topics});
@@ -61,11 +64,12 @@ async function handle(req:Request,{params}:Params,onText?:(text:string)=>Promise
     pages=await selectMapPages(provider as ContextProvider,model,prompt,entries.rows,undefined,signal,recordEstimate);
     const selectedPages=new Set(pages);selectedTopics=entries.rows.filter(row=>selectedPages.has(row.page)).flatMap(row=>Array.isArray(row.info?.topics)?row.info.topics.filter((topic:unknown)=>typeof topic==='string').map((name:string)=>({domain:null,name,start_page:row.page,end_page:row.page,rangeSource:'page' as const})):[]);
    }
-   if(pages.length && pages.length<map.page_count){await onStatus?.(`Preparing ${pages.length} of ${map.page_count} pages for the model…`);const upload=await uploadSelectedPages(id,pages,provider as ContextProvider);temporary=upload.fileId;ref={fileId:upload.fileId,uri:upload.uri};}
-   else {usedWhole=true;await onStatus?.('Preparing the full PDF for the model…');ref=await providerFile(id,provider as ContextProvider);}
+   if(pages.length && pages.length<map.page_count){stage='prepare_selected_pdf';await onStatus?.(`Preparing ${pages.length} of ${map.page_count} pages for the model…`);const upload=await uploadSelectedPages(id,pages,provider as ContextProvider);temporary=upload.fileId;ref={fileId:upload.fileId,uri:upload.uri};}
+   else {stage='prepare_full_pdf';usedWhole=true;await onStatus?.('Preparing the full PDF for the model…');ref=await providerFile(id,provider as ContextProvider);}
    fileMapUsage=[{fileId:id,filename:exists.rows[0].filename??id,selectedPages:usedWhole?map.page_count:pages.length,totalPages:map.page_count,usedWhole}];
-  } else {await onStatus?.('Preparing the full PDF for the model…');ref=await providerFile(id,provider as ContextProvider);}
+  } else {stage='prepare_full_pdf';await onStatus?.('Preparing the full PDF for the model…');ref=await providerFile(id,provider as ContextProvider);}
   signal.throwIfAborted();
+  stage='generate_answer';
   await onStatus?.('Waiting for the model to respond…');
   const answer=await withTrackedUsage({provider,model,operation:'context_talk',onEstimate:recordEstimate,fileMapUsage},async record=>{
    if(provider!=='openai')return (await nativeGenerate({provider:provider as 'anthropic'|'gemini',model,input:prompt,fileParts:[{text:prompt},{fileId:ref.fileId,uri:ref.uri}],timeout:270000,signal,onUsage:record,onText})).text;
@@ -78,12 +82,11 @@ async function handle(req:Request,{params}:Params,onText?:(text:string)=>Promise
   const expected=mode==='map'?2:1,known=estimates.filter(e=>e.estimatedCost!==null);
   const cost={amount:known.length?known.reduce((sum,e)=>sum+e.estimatedCost!,0):null,complete:estimates.length===expected&&estimates.every(e=>e.complete&&e.estimatedCost!==null),notes:estimates.flatMap(e=>e.notes)};
   const savedReply={question,answer,provider,model,mode,pageCount:exists.rows[0].page_count??null,pages,usedWhole,selectedTopics,cost,includeHistory:includeHistory===true};
+  stage='save_conversation';
   await onStatus?.('Saving the conversation…');
-  let stored;
-  try {stored=await pool.query('INSERT INTO uml_context_chat_messages(file_id,data) VALUES($1,$2::jsonb) RETURNING id::text AS id',[id,JSON.stringify(savedReply)]);}
-  catch {console.error('Could not save PDF conversation',{fileId:id});return Response.json({error:'The answer was received, but the conversation could not be saved.'},{status:500});}
+  const stored=await pool.query('INSERT INTO uml_context_chat_messages(file_id,data) VALUES($1,$2::jsonb) RETURNING id::text AS id',[id,JSON.stringify(savedReply)]);
   return Response.json({...savedReply,id:stored.rows[0].id},{headers:{'Cache-Control':'private, no-store'}});
- } catch(error){console.error('PDF conversation failed',{provider,model,mode,errorName:error instanceof Error?error.name:'Error'});return Response.json({error:error instanceof Error&&error.name==='TimeoutError'?'The request timed out.':'Could not answer the question. Check the selected model and provider.'},{status:502});}
+ } catch(error){const diagnostic=describeTalkFailure(error,stage);console.error('PDF conversation failed',{provider,model,mode,stage,elapsed_ms:Date.now()-startedAt,code:diagnostic.code,...(diagnostic.httpStatus?{http_status:diagnostic.httpStatus}:{}),...(diagnostic.providerStatus?{provider_status:diagnostic.providerStatus}:{}),...(diagnostic.requestId?{request_id:diagnostic.requestId}:{}),...(pages?{selected_pages:pages.length}:{})});return Response.json({error:diagnostic.message,stage,code:diagnostic.code},{status:diagnostic.status});}
  finally {if(temporary)await deleteContextFromProvider(provider as ContextProvider,temporary).catch(()=>console.error('Could not delete temporary PDF pages',{provider}));}
 }
 

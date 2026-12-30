@@ -369,6 +369,7 @@ p.console-accent {
     color: var(--ink);
 }
 .context-talk-panel { color: var(--ink); }
+.context-talk-panel .context-talk-box { background-color: var(--field); border: 1px solid var(--border); border-radius: 12px; }
 .context-talk-status { display: flex; align-items: center; gap: 10px; }
 .context-talk-status-robot { flex: none; width: 26px; height: 26px; border-radius: 7px; animation: context-talk-pulse 1.6s ease-in-out infinite; }
 @keyframes context-talk-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }

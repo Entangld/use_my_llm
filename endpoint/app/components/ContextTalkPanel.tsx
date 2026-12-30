@@ -231,7 +231,7 @@ export default function ContextTalkPanel({
         {replies.map((reply, index) => (
             <article
               key={reply.id || index}
-              className="border console-border rounded-xl p-4"
+              className="context-talk-box p-4"
             >
               <p className="font-semibold whitespace-pre-wrap">
                 {reply.question}
@@ -301,12 +301,12 @@ export default function ContextTalkPanel({
               )}
             </article>
           ))}
-        {partial && <article className="border console-border rounded-xl p-4"><p className="font-semibold whitespace-pre-wrap">{partial.question}</p>{partial.answer&&<AnswerMarkdown text={partial.answer} />}{busy&&<div className="context-talk-status console-muted text-sm mt-3" role="status"><img className="context-talk-status-robot" src="/icon.png" alt="" width={28} height={28}/><span>{status || 'Preparing an answer…'}</span></div>}{!busy&&error&&<p className="console-error text-sm mt-2">Response interrupted; cost may be incomplete.</p>}</article>}
+        {partial && <article className="context-talk-box p-4"><p className="font-semibold whitespace-pre-wrap">{partial.question}</p>{partial.answer&&<AnswerMarkdown text={partial.answer} />}{busy&&<div className="context-talk-status console-muted text-sm mt-3" role="status"><img className="context-talk-status-robot" src="/icon.png" alt="" width={28} height={28}/><span>{status || 'Preparing an answer…'}</span></div>}{!busy&&error&&<p className="console-error text-sm mt-2">Response interrupted; cost may be incomplete.</p>}</article>}
       </div>
       {!busy && <form className={`grid gap-3 ${replies.length ? "mt-4" : "mt-2"}`} onSubmit={submit}>
         <label>
           {replies.length ? "Ask another question" : "Question"}
-          <textarea className="textarea textarea-bordered w-full mt-1" rows={3} maxLength={10000} required disabled={busy||clearing||historyLoading||!!historyError} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What would you like to know about this PDF?" />
+          <textarea className="textarea textarea-bordered context-talk-box w-full mt-1" rows={3} maxLength={10000} required disabled={busy||clearing||historyLoading||!!historyError} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What would you like to know about this PDF?" />
         </label>
         <div><button className="btn console-primary" disabled={busy || clearing || historyLoading || !!historyError || !chosen || !question.trim() || (mode === "map" && !mapReady)}>{busy ? "Thinking…" : "Ask question"}</button></div>
         {error && <p className="console-error" role="alert">{error}</p>}

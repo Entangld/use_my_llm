@@ -91,7 +91,7 @@ export async function selectMapPages(provider:ContextProvider,model:string,quest
  const output=await withTrackedUsage({provider,model,operation:'context_page_selection',logId,onEstimate},async record=>{
   if(provider!=='openai')return (await nativeGenerate({provider,model,system:instruction,input,schema:selectionSchema,timeout:60000,signal,onUsage:record})).text;
   const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({model,store:false,instructions:instruction,input,text:{format:{type:'json_schema',name:'relevant_pages',strict:true,schema:selectionSchema}}}),signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),redirect:'error'});
-  if(!response.ok)throw Error('Page selection failed');const data=await response.json();await record(data);
+  if(!response.ok)throw new NativeProviderError(response.status,undefined,response.headers.get('x-request-id')?.match(/^[A-Za-z0-9_-]{1,200}$/)?.[0]);const data=await response.json();await record(data);
   if(data.status!=='completed'||!Array.isArray(data.output))throw Error('Page selection incomplete');
   return data.output.flatMap((item:{type:string;content?:{type:string;text?:string}[]})=>item.type==='message'?(item.content??[]).filter(p=>p.type==='output_text').map(p=>p.text??''):[]).join('');
  });

@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';
 import ts from 'typescript';
 import {providerStream,protocol} from './load-stream.mjs';
 const require=createRequire(import.meta.url),source=ts.transpileModule(readFileSync(new URL('../app/api/context/[id]/talk/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-let selected=[1],tracked=[],trackedContexts=[],deleted=[],nativeParts,selectionModel,allowed=true,mapPresent=true,partial=false,mapType='page',messages=[],waitForAnswer=null;
+const errorSource=ts.transpileModule(readFileSync(new URL('../lib/context-talk-errors.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const diagnostics={};new Function('exports',errorSource)(diagnostics);
+let selected=[1],tracked=[],trackedContexts=[],deleted=[],nativeParts,selectionModel,allowed=true,mapPresent=true,partial=false,mapType='page',messages=[],waitForAnswer=null,selectionFailure=null;
 const db={query:async (sql,args)=>{
  if(sql.startsWith('SELECT f.id'))return {rowCount:1,rows:[{filename:'report.pdf',page_count:2}]};
  if(sql.startsWith('SELECT 1 FROM uml_context_files'))return {rowCount:1,rows:[{}]};
@@ -19,9 +20,10 @@ const db={query:async (sql,args)=>{
 }};
 const mocks={
  '../../../../../lib/provider-stream':providerStream,
+ '../../../../../lib/context-talk-errors':diagnostics,
  '../../../../../lib/auth':{isAdmin:async()=>allowed},'../../../../../lib/db':{pool:db},'../../../../../lib/providers':{available:provider=>provider!=='openai'},
  '../../../../../lib/context-access':{providerFile:async()=>({fileId:'full',uri:'full-uri'})},
- '../../../../../lib/context-map':{selectMapPages:async(_p,_m,_q,_pages,_id,_signal,onEstimate)=>{selectionModel=[_p,_m];onEstimate({estimatedCost:0.01,complete:true,notes:[]});return selected},selectDomainPages:async(_p,_m,_q,_domains,_count,_id,_signal,onEstimate,onSelection)=>{selectionModel=[_p,_m];onEstimate({estimatedCost:0.01,complete:true,notes:[]});onSelection(selected.length?[{domain:'One',name:'Revenue',start_page:1,end_page:1,rangeSource:'topic'}]:[]);return selected},uploadSelectedPages:async()=>({fileId:'partial',uri:'partial-uri'})},
+ '../../../../../lib/context-map':{selectMapPages:async(_p,_m,_q,_pages,_id,_signal,onEstimate)=>{selectionModel=[_p,_m];if(selectionFailure)throw selectionFailure;onEstimate({estimatedCost:0.01,complete:true,notes:[]});return selected},selectDomainPages:async(_p,_m,_q,_domains,_count,_id,_signal,onEstimate,onSelection)=>{selectionModel=[_p,_m];if(selectionFailure)throw selectionFailure;onEstimate({estimatedCost:0.01,complete:true,notes:[]});onSelection(selected.length?[{domain:'One',name:'Revenue',start_page:1,end_page:1,rangeSource:'topic'}]:[]);return selected},uploadSelectedPages:async()=>({fileId:'partial',uri:'partial-uri'})},
  '../../../../../lib/context-providers':{deleteContextFromProvider:async(...args)=>deleted.push(args)},
  '../../../../../lib/native-providers':{nativeGenerate:async(opts)=>{nativeParts=opts.fileParts;if(waitForAnswer)await waitForAnswer();if(opts.onText){await opts.onText('A ');await opts.onText('response');}await opts.onUsage({});return {text:'A response'}}},
  '../../../../../lib/cost-tracking':{withTrackedUsage:async(ctx,fn)=>{tracked.push(ctx.operation);trackedContexts.push(ctx);return fn(async()=>ctx.onEstimate?.({estimatedCost:0.02,complete:!partial,notes:partial?['Pricing unknown']:[]}))}},
@@ -38,6 +40,11 @@ test('streams answer fragments followed by final cost and map details',async()=>
 test('whole-file streaming reports preparation and model status',async()=>{
  const response=await api.POST(request({stream:true}),params),events=[];await protocol.readEventStream(response,'sse',(data,event)=>events.push({event,data}));
  assert.deepEqual(events.filter(event=>event.event==='status').map(event=>event.data.message),['Checking the file and model…','Preparing the full PDF for the model…','Waiting for the model to respond…','Calculating the request cost…','Saving the conversation…']);
+});
+test('reports the failure stage and safe provider diagnostic in the streamed error',async()=>{
+ selectionFailure=Object.assign(new Error('private prompt'),{name:'NativeProviderError',status:429,providerStatus:'RESOURCE_EXHAUSTED'});const logs=[],original=console.error;
+ try {console.error=(...args)=>logs.push(JSON.stringify(args));const response=await api.POST(request({mode:'map',stream:true}),params),events=[];await protocol.readEventStream(response,'sse',(data,event)=>events.push({event,data}));const failed=events.find(item=>item.event==='error');assert.equal(failed.data.stage,'select_pages');assert.match(failed.data.error,/429/);assert.match(logs.join(''),/select_pages/);assert.doesNotMatch(logs.join(''),/private prompt/);}
+ finally {console.error=original;selectionFailure=null;}
 });
 test('restores and clears the saved conversation for the file',async()=>{
  messages=[];const result=await (await api.POST(request({includeHistory:true}),params)).json();assert.equal(result.includeHistory,true);

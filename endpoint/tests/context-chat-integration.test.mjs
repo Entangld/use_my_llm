@@ -21,6 +21,8 @@ test('PDF conversations persist by file, clear and are deleted with the file',{s
    '../../../../../lib/native-providers':{nativeGenerate:async()=>{if(waitForAnswer)await waitForAnswer();return {text:'Answer'};}},
    '../../../../../lib/cost-tracking':{withTrackedUsage:async(context,fn)=>{context.onEstimate({estimatedCost:0.01,complete:true,notes:[]});return fn(async()=>{});}},
   };
+  const errorSource=ts.transpileModule(readFileSync(new URL('../lib/context-talk-errors.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const diagnostics={};new Function('exports',errorSource)(diagnostics);mocks['../../../../../lib/context-talk-errors']=diagnostics;
   const source=ts.transpileModule(readFileSync(new URL('../app/api/context/[id]/talk/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const api={};new Function('exports','require',source)(api,name=>{if(name in mocks)return mocks[name];throw Error(name)});
   const params=fileId=>({params:Promise.resolve({id:fileId})});

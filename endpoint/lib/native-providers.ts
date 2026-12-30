@@ -4,7 +4,7 @@ import {readEventStream} from './stream-protocol';
 type NativeProvider = Extract<Provider, 'anthropic' | 'gemini'>;
 type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null;cache?:boolean}>; schema?: unknown; json?: boolean; webSearch?: boolean; maxOutputTokens?:number; timeout: number; signal?: AbortSignal; onUsage?: (raw:unknown)=>Promise<void>; onText?: (text:string)=>Promise<void>|void };
 export class NativeCompletionError extends Error { constructor(public reason:'output_limit'|'blocked'|'incomplete',message:string){super(message);this.name='NativeCompletionError';} }
-export class NativeProviderError extends Error { constructor(public status: number, public providerStatus?: string, public requestId?: string, public providerMessage?: string) { super('Provider request failed'); } }
+export class NativeProviderError extends Error { constructor(public status: number, public providerStatus?: string, public requestId?: string, public providerMessage?: string) { super('Provider request failed'); this.name='NativeProviderError'; } }
 // Return only recognized diagnostic categories to callers. Provider messages may
 // contain private model details, credentials, or user data.
 export function publicProviderDiagnostic(message?:string) {
