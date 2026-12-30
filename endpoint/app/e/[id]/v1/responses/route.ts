@@ -7,6 +7,7 @@ import { getSettings } from '../../../../../lib/settings';
 import { createLog, updateLog, finishLog as finishActivity, screen, providerFailure, ProviderFailure } from '../../../../../lib/screening';
 import { available, ollamaChatUrl } from '../../../../../lib/providers';
 import { nativeGenerate, NativeProviderError, publicProviderDiagnostic } from '../../../../../lib/native-providers';
+import {readOpenAIStream,readOllamaStream} from '../../../../../lib/provider-stream';
 import { withTrackedUsage } from '../../../../../lib/cost-tracking';
 import { selectMapPages, selectDomainPages, uploadSelectedPages } from '../../../../../lib/context-map';
 import { deleteContextFromProvider } from '../../../../../lib/context-providers';
@@ -52,7 +53,7 @@ export async function POST(req:Request,{params}:Context){
  if(!settings.terms.trim() || !settings.termsVersion){const reason='Usage terms are not configured; request blocked';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail('Endpoint is not ready; contact the endpoint owner',503,headers)}
  stage='request_validation';
  const allowed=['model','input','instructions','text','stream','store','tools','tool_choice'];
- if(Object.keys(body).some(k=>!allowed.includes(k)) || body.stream===true || (body.store!==undefined && body.store!==false)){const reason='Unsupported Responses API feature';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
+ if(Object.keys(body).some(k=>!allowed.includes(k)) || (body.stream!==undefined&&typeof body.stream!=='boolean') || (body.store!==undefined && body.store!==false)){const reason='Unsupported Responses API feature';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  const parts=parseFileInput(body.input);
  if(!parts||(body.instructions!==undefined&&typeof body.instructions!=='string')){const reason='Unsupported input; use text and authorized file IDs';await finishLog(logId,'failed',reason);return fail(reason,400,headers)}
  const fileIds=[...new Set(parts.flatMap(part=>part.type==='input_file'?[part.file_id]:[]))];
@@ -90,7 +91,14 @@ export async function POST(req:Request,{params}:Context){
   if(remaining<=0){await finishLog(logId,'failed','Request timed out before model execution');return Response.json({error:{message:'Request timed out before model execution',type:'api_error',code:'request_timeout',request_id:logId}},{status:504,headers});}
   const controller=new AbortController();
   const deadlineSignal=AbortSignal.timeout(remaining);
-  const signal=AbortSignal.any([controller.signal,deadlineSignal]);
+  const signal=AbortSignal.any([controller.signal,deadlineSignal,req.signal]);
+  const streaming=body.stream===true;
+  let releaseGate!:(allowed:boolean)=>void;const gate=new Promise<boolean>(resolve=>{releaseGate=resolve});
+  let sendDelta:(text:string)=>Promise<void>=async()=>{};
+  let sendRefusal:(text:string)=>Promise<void>=async()=>{};
+  let streamHandedOff=false;
+  const onText=async(text:string)=>{if(!await gate)throw new DOMException('Request rejected','AbortError');signal.throwIfAborted();await sendDelta(text);};
+  const onRefusal=async(text:string)=>{if(!await gate)throw new DOMException('Request rejected','AbortError');signal.throwIfAborted();await sendRefusal(text);};
   stage='guard_and_provider';trace('guard_started');
   const accessTask=(fileIds.length?accessibleFiles(id,endpoint.file_access,fileIds):Promise.resolve([])).then(files=>{
    const allowed=files.length===fileIds.length;trace('file_access_checked',{allowed,file_count:fileIds.length});
@@ -150,18 +158,18 @@ export async function POST(req:Request,{params}:Context){
    signal.throwIfAborted();
    trace('provider_request_started');
    if(settings.executionProvider==='anthropic'||settings.executionProvider==='gemini') {
-    const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:effectiveRefs.get(part.file_id)!.fileId,uri:effectiveRefs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:!!tools && choice!=='none',timeout:300000,signal,onUsage:record});
+    const result=await nativeGenerate({provider:settings.executionProvider,model,system:typeof body.instructions==='string'?body.instructions:undefined,input:typeof body.input==='string'?body.input:parts.filter(part=>part.type==='input_text').map(part=>part.text).join('\n'),fileParts:typeof body.input==='string'?undefined:parts.map(part=>part.type==='input_text'?{text:part.text}:{fileId:effectiveRefs.get(part.file_id)!.fileId,uri:effectiveRefs.get(part.file_id)!.uri}),schema:format && format!=='json'?format:undefined,json:format==='json',webSearch:!!tools && choice!=='none',timeout:300000,signal,onUsage:record,...(streaming?{onText}:{})});
     trace('provider_response_received');return {kind:'native' as const,result};
    }
    const openai=settings.executionProvider==='openai';
    const target=openai?'https://api.openai.com/v1/responses':ollamaChatUrl();
    const effectiveTranslated=parts.map(part=>part.type==='input_file'?{type:'input_file',file_id:effectiveRefs.get(part.file_id)!.fileId}:part);
    const effectiveInput=typeof body.input==='string'?body.input:[{role:'user',content:effectiveTranslated}];
-   const upstream=openai?{model,input:effectiveInput,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false}:{model,stream:false,...(format?{format}:{}),messages:[...(body.instructions?[{role:'system',content:body.instructions}]:[]),{role:'user',content:body.input}]};
+   const upstream=openai?{model,input:effectiveInput,...(body.instructions?{instructions:body.instructions}:{}),...(body.text?{text:body.text}:{}),...(tools?{tools}:{}),...(choice?{tool_choice:choice}:{}),store:false,...(streaming?{stream:true}:{})}:{model,stream:streaming,...(format?{format}:{}),messages:[...(body.instructions?[{role:'system',content:body.instructions}]:[]),{role:'user',content:body.input}]};
    const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...(openai?{Authorization:'Bearer '+process.env.OPENAI_API_KEY}:{})},body:JSON.stringify(upstream),redirect:'error',signal});
    trace('provider_headers_received',{http_status:r.status});
    if(!r.ok)throw new ProviderFailure(providerFailure('Execution',r.status,r.headers.get('x-request-id')));
-   const result=await r.json();await record(result);trace('provider_response_received');return {kind:openai?'openai' as const:'ollama' as const,result};
+   const result=streaming?await (openai?readOpenAIStream(r,onText,onRefusal,signal):readOllamaStream(r,onText,signal)):await r.json();await record(result);trace('provider_response_received');return {kind:openai?'openai' as const:'ollama' as const,result};
    });
    } finally {await Promise.all(temporary.map(file=>deleteContextFromProvider(file.provider,file.fileId).catch(()=>console.error('Could not delete temporary selected pages',{provider:file.provider}))));}
   })().then(value=>({ok:true as const,value}),error=>({ok:false as const,error}));
@@ -181,6 +189,54 @@ export async function POST(req:Request,{params}:Context){
    const currentEndpoint=await authorize(id,req);
    if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before response');return fail('Key revoked',403,headers)}
    if(currentEndpoint.terms_version!==endpoint.terms_version||currentEndpoint.execution_provider!==endpoint.execution_provider||currentEndpoint.execution_model!==endpoint.execution_model||currentEndpoint.structured_outputs!==endpoint.structured_outputs||currentEndpoint.web_search!==endpoint.web_search||currentEndpoint.file_access!==endpoint.file_access){await finishLog(logId,'failed','Endpoint settings changed during screening');return fail('Endpoint settings changed; retry the request',409,headers)}
+   if(streaming){
+    const transport=new TransformStream<Uint8Array,Uint8Array>();const writer=transport.writable.getWriter(),encoder=new TextEncoder();
+    void writer.closed.catch(()=>controller.abort());
+    const abortWriter=()=>{void writer.abort(signal.reason).catch(()=>{});};signal.addEventListener('abort',abortWriter,{once:true});
+    const responseId='resp_'+randomUUID().replaceAll('-',''),messageId='msg_'+randomUUID().replaceAll('-',''),created=Math.floor(Date.now()/1000);
+    let sequence=0,outputText='',refusalText='',partType:'text'|'refusal'|null=null;
+    const base={id:responseId,object:'response',created_at:created,model:'private',error:null,incomplete_details:null,instructions:body.instructions||null,parallel_tool_calls:false,tools:tools||[],tool_choice:choice||'auto'};
+    const send=async(type:string,fields:Record<string,unknown>)=>{await writer.write(encoder.encode(`event: ${type}\ndata: ${JSON.stringify({type,sequence_number:sequence++,...fields})}\n\n`));};
+    const startPart=async(type:'text'|'refusal')=>{if(partType&&partType!==type)throw Error('Unsupported mixed provider output');if(!partType){partType=type;await send('response.content_part.added',{item_id:messageId,output_index:0,content_index:0,part:type==='text'?{type:'output_text',text:'',annotations:[],logprobs:[]}:{type:'refusal',refusal:''}});}};
+    sendDelta=async delta=>{await startPart('text');outputText+=delta;await send('response.output_text.delta',{item_id:messageId,output_index:0,content_index:0,delta,logprobs:[]});};
+    sendRefusal=async delta=>{await startPart('refusal');refusalText+=delta;await send('response.refusal.delta',{item_id:messageId,output_index:0,content_index:0,delta});};
+    streamHandedOff=true;
+    void (async()=>{
+     try {
+      await send('response.created',{response:{...base,status:'in_progress',output:[],usage:null}});
+      await send('response.in_progress',{response:{...base,status:'in_progress',output:[],usage:null}});
+      await send('response.output_item.added',{output_index:0,item:{id:messageId,type:'message',status:'in_progress',role:'assistant',content:[]}});
+      releaseGate(true);
+      const execution=await executionTask;if(!execution.ok)throw execution.error;
+      const {kind,result}=execution.value;
+      const annotations=kind==='native'?result.annotations:kind==='openai'?(result.output??[]).flatMap((item:any)=>(item.content??[]).flatMap((part:any)=>part.annotations??[])):[];
+      const usage=kind==='native'?result.usage:kind==='openai'?result.usage??null:{input_tokens:result.prompt_eval_count??0,output_tokens:result.eval_count??0,total_tokens:(result.prompt_eval_count??0)+(result.eval_count??0)};
+      const refusal=kind==='openai'?(result.output??[]).flatMap((item:any)=>(item.content??[]).filter((part:any)=>part.type==='refusal').map((part:any)=>part.refusal)).join(''):'';
+      if(refusal&&!outputText&&!refusalText)await sendRefusal(refusal);
+      if(!partType)await startPart('text');
+      if(refusalText)await send('response.refusal.done',{item_id:messageId,output_index:0,content_index:0,refusal:refusalText});
+      const part=refusalText?{type:'refusal',refusal:refusalText}:{type:'output_text',text:outputText,annotations,logprobs:[]};
+      for(const [index,annotation] of annotations.entries())await send('response.output_text.annotation.added',{item_id:messageId,output_index:0,content_index:0,annotation_index:index,annotation});
+      if(!refusalText)await send('response.output_text.done',{item_id:messageId,output_index:0,content_index:0,text:outputText,logprobs:[]});
+      await send('response.content_part.done',{item_id:messageId,output_index:0,content_index:0,part});
+      const complete=kind!=='openai'||result.status==='completed';
+      const message={id:messageId,type:'message',status:complete?'completed':'incomplete',role:'assistant',content:[part]};
+      await send('response.output_item.done',{output_index:0,item:message});
+      const searches=kind==='openai'&&tools?(result.output??[]).filter((item:any)=>item.type==='web_search_call').map((item:any)=>({id:item.id,type:'web_search_call',status:item.status,...(item.action?{action:item.action}:{})})):kind==='native'&&result.searchUsed?[{id:'ws_'+randomUUID().replaceAll('-',''),type:'web_search_call',status:'completed'}]:[];
+      for(const [index,item] of searches.entries()){await send('response.output_item.added',{output_index:index+1,item});await send('response.output_item.done',{output_index:index+1,item});}
+      await finishLog(logId,complete?'succeeded':'failed',complete?null:'Execution provider did not complete the response');
+      const incompleteReason=['max_output_tokens','content_filter'].includes(result.incomplete_details?.reason)?result.incomplete_details.reason:'max_output_tokens';
+      await send(complete?'response.completed':'response.incomplete',{response:{...base,status:complete?'completed':'incomplete',incomplete_details:complete?null:{reason:incompleteReason},output:[message,...searches],usage}});
+     } catch(error) {
+      releaseGate(false);controller.abort();
+      const timedOut=error instanceof Error&&error.name==='TimeoutError';
+      const reason=timedOut?'Execution provider timed out':error instanceof FileModelConflict?error.message:'The streaming request was interrupted or the provider failed';
+      try{await finishLog(logId,'failed',reason);}catch{console.error('Could not record streaming failure',{logId});}
+      try{await send('error',{code:timedOut?'provider_timeout':'provider_error',message:reason,param:null});}catch{/* Client disconnected. */}
+     } finally {signal.removeEventListener('abort',abortWriter);controller.abort();releaseGate(false);await writer.close().catch(()=>{});}
+    })();
+    return new Response(transport.readable,{headers:{...headers,'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'}});
+   }
    stage='provider_request';const execution=await executionTask;
    if(!execution.ok){if(execution.error instanceof FileModelConflict){await finishLog(logId,'failed',execution.error.message);return fail(execution.error.message,409,headers)}throw execution.error;}
    stage='finalize';const {kind,result}=execution.value;
@@ -203,7 +259,7 @@ export async function POST(req:Request,{params}:Context){
   if(typeof result.message?.content!=='string')throw Error('Invalid response');
   await finishLog(logId,'succeeded');
   return Response.json({id:'resp_'+randomUUID().replaceAll('-',''),object:'response',created_at:now,status:'completed',error:null,incomplete_details:null,instructions:body.instructions||null,model:'private',output:[{id:'msg_'+randomUUID().replaceAll('-',''),type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:result.message.content,annotations:[]}]}],parallel_tool_calls:false,tools:[],tool_choice:'auto',usage:{input_tokens:result.prompt_eval_count||0,output_tokens:result.eval_count||0,total_tokens:(result.prompt_eval_count||0)+(result.eval_count||0)}},{headers});
- }catch(error){if(stage!=='provider_request'&&stage!=='finalize')throw error;const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Execution',error.status,error.requestId)+(error.providerStatus?' ['+error.providerStatus+']':''):error instanceof Error&&error.name==='TimeoutError'?'Execution provider timed out':'Unable to reach the execution provider or process its response';const diagnostic=error instanceof NativeProviderError?publicProviderDiagnostic(error.providerMessage):null;console.error('Text execution failed',{logId,stage,provider:settings.executionProvider,model:settings.executionModel,reason,diagnosticCode:diagnostic?.code});await finishLog(logId,'failed',reason);return Response.json({error:{message:diagnostic?diagnostic.message:reason,type:'api_error',code:diagnostic?.code??(error instanceof Error&&error.name==='TimeoutError'?'provider_timeout':'provider_error'),request_id:logId}},{status:error instanceof Error&&error.name==='TimeoutError'?504:502,headers})} finally {controller.abort();}
+ }catch(error){if(stage!=='provider_request'&&stage!=='finalize')throw error;const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Execution',error.status,error.requestId)+(error.providerStatus?' ['+error.providerStatus+']':''):error instanceof Error&&error.name==='TimeoutError'?'Execution provider timed out':'Unable to reach the execution provider or process its response';const diagnostic=error instanceof NativeProviderError?publicProviderDiagnostic(error.providerMessage):null;console.error('Text execution failed',{logId,stage,provider:settings.executionProvider,model:settings.executionModel,reason,diagnosticCode:diagnostic?.code});await finishLog(logId,'failed',reason);return Response.json({error:{message:diagnostic?diagnostic.message:reason,type:'api_error',code:diagnostic?.code??(error instanceof Error&&error.name==='TimeoutError'?'provider_timeout':'provider_error'),request_id:logId}},{status:error instanceof Error&&error.name==='TimeoutError'?504:502,headers})} finally {if(!streamHandedOff){releaseGate(false);controller.abort();}}
 
  } catch(error) {
   const errorName=error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,80}$/.test(error.name)?error.name:'Error';

@@ -3,7 +3,9 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import ts from 'typescript';
+import {providerStream,protocol} from './load-stream.mjs';
 const require=createRequire(import.meta.url);
+let OpenAI;try{OpenAI=createRequire(new URL('../../docs/package.json',import.meta.url))('openai').default;}catch{/* The docs SDK is optional when testing the endpoint alone. */}
 const source=ts.transpileModule(readFileSync(new URL('../app/e/[id]/v1/responses/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const endpoint={id:'endpoint',domain:'example.com',terms:'allow cats',terms_version:1,execution_provider:'openai',execution_model:'model',structured_outputs:false,web_search:false,file_access:'none'};
 let authCalls=0, failAuth=false, statuses=[];
@@ -14,6 +16,7 @@ let mapsRows=[], selection=async()=>[1], deleted=[],trackedContexts=[];
 const fileModelSource=ts.transpileModule(readFileSync(new URL('../lib/file-model.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const fileModel={};new Function('exports',fileModelSource)(fileModel);
 const mock={
+ '../../../../../lib/provider-stream':providerStream,
  '../../../../../lib/file-model':fileModel,
  '../../../../../lib/context-map':{selectMapPages:(...args)=>selection(...args),selectDomainPages:(...args)=>selection(...args),uploadSelectedPages:async()=>({fileId:'selected-file',uri:null})},
  '../../../../../lib/context-providers':{deleteContextFromProvider:async(...args)=>deleted.push(args)},
@@ -58,6 +61,52 @@ test('a provider response completed before a violation is never returned',async(
 });
 
 function fileRequest(){return new Request('https://example.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:[{role:'user',content:[{type:'input_text',text:'test'},{type:'input_file',file_id:'file-id'}]}]})})}
+test('streams OpenAI-compatible events only after guard approval',async()=>{
+ authCalls=0;statuses=[];const pending=deferred(),started=deferred();guard=()=>pending.promise;const oldFetch=globalThis.fetch,restore=silence();
+ try {
+  globalThis.fetch=async(_url,options)=>{assert.equal(JSON.parse(options.body).stream,true);started.resolve();const events=[{type:'response.output_text.delta',delta:'Hello'},{type:'response.completed',response:{id:'provider',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Hello',annotations:[]}]}],usage:{input_tokens:2,output_tokens:1,total_tokens:3}}}];return new Response(events.map(event=>`data: ${JSON.stringify(event)}\n\n`).join(''));};
+  let returned=false;const request=new Request('https://example.com',{method:'POST',body:JSON.stringify({input:'hello',stream:true})});const promise=api.POST(request,params).then(response=>{returned=true;return response});await started.promise;await new Promise(resolve=>setImmediate(resolve));assert.equal(returned,false);pending.resolve({verdict:'allowed',reason:'ok'});const response=await promise;assert.match(response.headers.get('content-type'),/text\/event-stream/);const text=await response.text();assert.match(text,/response.output_text.delta/);assert.match(text,/Hello/);assert.match(text,/response.completed/);assert.equal(statuses.at(-1).status,'succeeded');
+ } finally {guard=async()=>({verdict:'allowed',reason:'ok'});globalThis.fetch=oldFetch;restore();}
+});
+test('OpenAI SDK consumes and accumulates the gateway stream',{skip:!OpenAI},async()=>{
+ authCalls=0;statuses=[];const oldFetch=globalThis.fetch,restore=silence();
+ try {
+  globalThis.fetch=async()=>new Response([{type:'response.output_text.delta',delta:'Hello'},{type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Hello',annotations:[]}]}],usage:{input_tokens:2,output_tokens:1,total_tokens:3}}}].map(event=>`data: ${JSON.stringify(event)}\n\n`).join(''));
+  const client=new OpenAI({apiKey:'test',baseURL:'https://gateway.example/e/endpoint/v1',fetch:async(input,init)=>api.POST(new Request(input,init),params)});
+  const stream=client.responses.stream({model:'private',input:'hello'});const response=await stream.finalResponse();assert.equal(response.output[0].content[0].text,'Hello');assert.equal(response.usage.total_tokens,3);
+ } finally {globalThis.fetch=oldFetch;restore();}
+});
+test('never releases streamed output when the guard rejects',async()=>{
+ authCalls=0;statuses=[];revoked=false;const pending=deferred(),started=deferred();guard=()=>pending.promise;const oldFetch=globalThis.fetch,restore=silence();
+ try {
+  globalThis.fetch=async()=>{started.resolve();return new Response('data: {"type":"response.output_text.delta","delta":"PRIVATE PROVIDER OUTPUT"}\n\n');};
+  const request=new Request('https://example.com',{method:'POST',body:JSON.stringify({input:'hello',stream:true})});const response=api.POST(request,params);await started.promise;pending.resolve({verdict:'violation',reason:'not permitted'});const result=await response;assert.equal(result.status,403);assert.doesNotMatch(await result.text(),/PRIVATE PROVIDER OUTPUT/);assert.equal(revoked,true);
+ } finally {guard=async()=>({verdict:'allowed',reason:'ok'});globalThis.fetch=oldFetch;restore();}
+});
+test('delivers text before the provider completes the response',async()=>{
+ authCalls=0;statuses=[];const oldFetch=globalThis.fetch,restore=silence(),encoder=new TextEncoder();let upstream;
+ try {
+  globalThis.fetch=async()=>new Response(new ReadableStream({start(controller){upstream=controller;controller.enqueue(encoder.encode('data: {"type":"response.output_text.delta","delta":"First"}\n\n'));}}));
+  const response=await api.POST(new Request('https://example.com',{method:'POST',body:JSON.stringify({input:'hello',stream:true})}),params);const reader=response.body.getReader();let received='';while(!received.includes('response.output_text.delta')){const chunk=await reader.read();received+=new TextDecoder().decode(chunk.value);}
+  assert.match(received,/First/);assert.doesNotMatch(received,/response.completed/);
+  upstream.enqueue(encoder.encode('data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"First","annotations":[]}]}],"usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}}\n\n'));upstream.close();
+  while(true){const chunk=await reader.read();if(chunk.done)break;received+=new TextDecoder().decode(chunk.value);}assert.match(received,/response.completed/);assert.equal(statuses.at(-1).status,'succeeded');
+ } finally {globalThis.fetch=oldFetch;restore();}
+});
+test('streams Ollama output as OpenAI-compatible events',async()=>{
+ authCalls=0;statuses=[];endpoint.execution_provider='ollama';const oldFetch=globalThis.fetch,restore=silence();
+ try {globalThis.fetch=async(_url,options)=>{assert.equal(JSON.parse(options.body).stream,true);return new Response('{"message":{"content":"Hello"},"done":false}\n{"message":{"content":"!"},"done":true,"prompt_eval_count":4,"eval_count":2}\n');};const response=await api.POST(new Request('https://example.com',{method:'POST',body:JSON.stringify({input:'hello',stream:true})}),params);const events=[];await protocol.readEventStream(response,'sse',(data,event)=>events.push({data,event}));assert.equal(events.filter(event=>event.event==='response.output_text.delta').map(event=>event.data.delta).join(''),'Hello!');assert.equal(events.find(event=>event.event==='response.completed').data.response.usage.total_tokens,6);
+ } finally {endpoint.execution_provider='openai';globalThis.fetch=oldFetch;restore();}
+});
+test('marks a disconnected stream as failed and cancels upstream reading',async()=>{
+ authCalls=0;statuses=[];const oldFetch=globalThis.fetch,restore=silence();let cancelled=false;
+ try {
+  globalThis.fetch=async()=>new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode('data: {"type":"response.output_text.delta","delta":"first"}\n\n'));},cancel(){cancelled=true;}}));
+  const response=await api.POST(new Request('https://example.com',{method:'POST',body:JSON.stringify({input:'hello',stream:true})}),params);const reader=response.body.getReader();let received='';while(!received.includes('response.output_text.delta')){const chunk=await reader.read();received+=new TextDecoder().decode(chunk.value);}await reader.cancel();
+  for(let i=0;i<20&&!statuses.some(item=>item.status==='failed');i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(statuses.at(-1)?.status,'failed');assert.equal(cancelled,true);
+ } finally {globalThis.fetch=oldFetch;restore();}
+});
 test('file authorization runs with guard and execution and denies unselected files',async()=>{
  authCalls=0;failAuth=false;statuses=[];endpoint.file_access='selected';const guardPending=deferred(),accessPending=deferred(),started=deferred(),accessStarted=deferred();guard=()=>guardPending.promise;checkFiles=(()=>{let calls=0;return (_id,_access,ids)=>{if(++calls===1)return Promise.resolve(ids.map(id=>({id})));accessStarted.resolve();return accessPending.promise}})();const oldFetch=globalThis.fetch,restore=silence();let signal;
  try {globalThis.fetch=(_url,options)=>{signal=options.signal;started.resolve();return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true}));};let finished=false;const response=api.POST(fileRequest(),params).then(r=>{finished=true;return r});await Promise.all([started.promise,accessStarted.promise]);guardPending.resolve({verdict:'allowed',reason:'ok'});await new Promise(resolve=>setImmediate(resolve));assert.equal(finished,false);accessPending.resolve([]);assert.equal((await response).status,403);assert.equal(signal.aborted,true);assert.equal(statuses[0].reason,'File access denied');}finally{endpoint.file_access='none';guard=async()=>({verdict:'allowed',reason:'ok'});checkFiles=async(_id,_access,ids)=>ids.map(id=>({id}));globalThis.fetch=oldFetch;restore();}

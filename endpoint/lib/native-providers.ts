@@ -1,7 +1,8 @@
 import type { Provider } from './providers';
+import {readEventStream} from './stream-protocol';
 
 type NativeProvider = Extract<Provider, 'anthropic' | 'gemini'>;
-type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null;cache?:boolean}>; schema?: unknown; json?: boolean; webSearch?: boolean; maxOutputTokens?:number; timeout: number; signal?: AbortSignal; onUsage?: (raw:unknown)=>Promise<void> };
+type Options = { provider: NativeProvider; model: string; system?: string; input: string; fileParts?: Array<{text:string}|{fileId:string;uri:string|null;cache?:boolean}>; schema?: unknown; json?: boolean; webSearch?: boolean; maxOutputTokens?:number; timeout: number; signal?: AbortSignal; onUsage?: (raw:unknown)=>Promise<void>; onText?: (text:string)=>Promise<void>|void };
 export class NativeCompletionError extends Error { constructor(public reason:'output_limit'|'blocked'|'incomplete',message:string){super(message);this.name='NativeCompletionError';} }
 export class NativeProviderError extends Error { constructor(public status: number, public providerStatus?: string, public requestId?: string, public providerMessage?: string) { super('Provider request failed'); } }
 // Return only recognized diagnostic categories to callers. Provider messages may
@@ -12,14 +13,15 @@ export function publicProviderDiagnostic(message?:string) {
  return null;
 }
 export async function nativeGenerate(options: Options) {
- const {provider,model,system,input,fileParts,schema,json,webSearch,maxOutputTokens,timeout,signal,onUsage}=options;
+ const {provider,model,system,input,fileParts,schema,json,webSearch,maxOutputTokens,timeout,signal,onUsage,onText}=options;
  const anthropic=provider==='anthropic';
- const target=anthropic?'https://api.anthropic.com/v1/messages':`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+ const target=anthropic?'https://api.anthropic.com/v1/messages':`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${onText?'streamGenerateContent?alt=sse':'generateContent'}`;
  const headers:Record<string,string>=anthropic?{'Content-Type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY || '','anthropic-version':'2023-06-01'}:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY || ''};
  if(anthropic && fileParts?.some(part=>'fileId' in part))headers['anthropic-beta']='files-api-2025-04-14';
  const nativeParts=fileParts?.map(part=>'text' in part?(anthropic?{type:'text',text:part.text}:{text:part.text}):(anthropic?{type:'document',source:{type:'file',file_id:part.fileId},...(part.cache?{cache_control:{type:'ephemeral'}}:{})}:{fileData:{mimeType:'application/pdf',fileUri:part.uri}}));
  const body=anthropic?{model,max_tokens:maxOutputTokens??4096,...(system?{system}:{}),messages:[{role:'user',content:nativeParts ?? input}],...(schema?{output_config:{format:{type:'json_schema',schema}}}:{}),...(webSearch?{tools:[{type:'web_search_20250305',name:'web_search'}]}:{})}:{contents:[{role:'user',parts:nativeParts ?? [{text:input}]}],...(system?{systemInstruction:{parts:[{text:system}]}}:{}),...((schema||json||maxOutputTokens)?{generationConfig:{...((schema||json)?{responseMimeType:'application/json'}:{}),...(schema?{responseJsonSchema:schema}:{}),...(maxOutputTokens?{maxOutputTokens}:{})}}:{}),...(webSearch?{tools:[{google_search:{}}]}:{})};
- const response=await fetch(target,{method:'POST',headers,body:JSON.stringify(body),signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),redirect:'error'});
+ const upstreamSignal=signal ? AbortSignal.any([signal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
+ const response=await fetch(target,{method:'POST',headers,body:JSON.stringify(anthropic&&onText?{...body,stream:true}:body),signal:upstreamSignal,redirect:'error'});
  if(!response.ok){
   let providerStatus:string|undefined;
   let providerMessage:string|undefined;
@@ -36,7 +38,41 @@ export async function nativeGenerate(options: Options) {
   const requestId=id && /^[A-Za-z0-9_-]{1,200}$/.test(id)?id:undefined;
   throw new NativeProviderError(response.status,providerStatus,requestId,providerMessage);
  }
- const result=await response.json();
+ let result:any;
+ if(onText){
+  if(anthropic){
+   result={content:[],usage:{}};let stopped=false;
+   await readEventStream(response,'sse',async(raw:any)=>{
+    if(raw.type==='error')throw Error('Provider stream failed');
+    if(raw.type==='message_start')result.usage={...raw.message?.usage};
+    if(raw.type==='content_block_start'){
+     result.content[raw.index]={...raw.content_block};
+     if(raw.content_block?.type==='text'&&typeof raw.content_block.text==='string'&&raw.content_block.text)await onText(raw.content_block.text);
+    }
+    if(raw.type==='content_block_delta'){
+     const part=result.content[raw.index];if(!part)throw Error('Invalid provider stream');
+     if(raw.delta?.type==='text_delta'&&typeof raw.delta.text==='string'){part.text=(part.text??'')+raw.delta.text;await onText(raw.delta.text);}
+     if(raw.delta?.type==='citations_delta'&&raw.delta.citation)(part.citations??=[]).push(raw.delta.citation);
+    }
+    if(raw.type==='message_delta'){result.stop_reason=raw.delta?.stop_reason??result.stop_reason;result.usage={...result.usage,...raw.usage};}
+    if(raw.type==='message_stop')stopped=true;
+   },upstreamSignal);
+   if(!stopped)throw Error('Provider stream interrupted');
+  }else{
+   result={candidates:[{content:{parts:[]}}]};let stopped=false;
+   await readEventStream(response,'sse',async(raw:any)=>{
+    if(raw.error)throw Error('Provider stream failed');
+    const candidate=raw.candidates?.[0];if(candidate){
+     for(const part of candidate.content?.parts??[])if(typeof part.text==='string'&&!part.thought){result.candidates[0].content.parts.push({text:part.text});await onText(part.text);}
+     if(candidate.finishReason){result.candidates[0].finishReason=candidate.finishReason;stopped=true;}
+     if(candidate.groundingMetadata)result.candidates[0].groundingMetadata=candidate.groundingMetadata;
+    }
+    if(raw.usageMetadata)result.usageMetadata=raw.usageMetadata;
+    if(raw.promptFeedback)result.promptFeedback=raw.promptFeedback;
+   },upstreamSignal);
+   if(!stopped)throw Error('Provider stream interrupted');
+  }
+ } else result=await response.json();
  if(onUsage)await onUsage(result);
  if(anthropic){
   if(!Array.isArray(result.content)||!['end_turn','stop_sequence'].includes(result.stop_reason))throw new NativeCompletionError(result.stop_reason==='max_tokens'?'output_limit':result.stop_reason==='refusal'?'blocked':'incomplete','Incomplete or refused provider response');

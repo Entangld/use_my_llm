@@ -369,6 +369,10 @@ p.console-accent {
     color: var(--ink);
 }
 .context-talk-panel { color: var(--ink); }
+.context-talk-status { display: flex; align-items: center; gap: 10px; }
+.context-talk-status-robot { flex: none; width: 26px; height: 26px; border-radius: 7px; animation: context-talk-pulse 1.6s ease-in-out infinite; }
+@keyframes context-talk-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .context-talk-status-robot { animation: none; } }
 .context-talk-markdown { line-height: 1.6; overflow-wrap: anywhere; }
 .context-talk-markdown > * + * { margin-top: .75em; }
 .context-talk-markdown h1, .context-talk-markdown h2, .context-talk-markdown h3, .context-talk-markdown h4 { font-weight: 700; line-height: 1.3; }
@@ -384,6 +388,9 @@ p.console-accent {
 .context-talk-markdown code { background: var(--surface); border-radius: 4px; padding: .1em .3em; font-size: .9em; }
 .context-talk-markdown pre { overflow-x: auto; background: var(--surface); border-radius: 8px; padding: 1em; }
 .context-talk-markdown pre code { background: transparent; padding: 0; }
+.context-talk-markdown .katex { max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; }
+.context-talk-markdown .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .25em 0; }
+.context-talk-markdown .katex-display > .katex { overflow: visible; max-width: none; }
 .context-talk-table { overflow-x: auto; }
 .context-talk-markdown table { border-collapse: collapse; min-width: 100%; }
 .context-talk-markdown th, .context-talk-markdown td { border: 1px solid var(--border); padding: .45em .65em; text-align: left; }

@@ -2,6 +2,11 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
+import {readEventStream} from "../../lib/stream-protocol";
+import {protectCurrencyMath} from "../../lib/markdown-math";
 import FileModelDropdown from "./FileModelDropdown";
 type Model = { provider: string; model: string };
 type SelectedTopic = {
@@ -12,6 +17,8 @@ type SelectedTopic = {
   rangeSource: "topic" | "domain" | "page";
 };
 type Reply = {
+  id:string;
+  includeHistory:boolean;
   selectedTopics: SelectedTopic[] | null;
   question: string;
   answer: string;
@@ -36,6 +43,13 @@ function money(value: number) {
           minimumFractionDigits: 2,
           maximumFractionDigits: 8,
         });
+}
+function AnswerMarkdown({text}:{text:string}) {
+ return <div className="context-talk-markdown mt-3"><ReactMarkdown remarkPlugins={[remarkGfm,remarkMath,protectCurrencyMath]} rehypePlugins={[rehypeKatex]} skipHtml components={{
+  a:({href,children})=><a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+  img:({alt})=><span>{alt||"Image"}</span>,
+  table:({children})=><div className="context-talk-table"><table>{children}</table></div>,
+ }}>{text}</ReactMarkdown></div>;
 }
 export default function ContextTalkPanel({
   fileId,
@@ -65,7 +79,26 @@ export default function ContextTalkPanel({
     [configOpen, setConfigOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [replies, setReplies] = useState<Reply[]>([]);
+    [status, setStatus] = useState(""),
+    [partial, setPartial] = useState<{question:string;answer:string}|null>(null),
+    [replies, setReplies] = useState<Reply[]>([]),
+    [historyLoading, setHistoryLoading] = useState(true),
+    [historyError, setHistoryError] = useState(""),
+    [historyRetry, setHistoryRetry] = useState(0),
+    [clearing, setClearing] = useState(false);
+  useEffect(() => {
+    const controller=new AbortController();
+    setHistoryLoading(true);setHistoryError("");
+    fetch(`/api/context/${fileId}/talk`,{cache:"no-store",signal:controller.signal}).then(async response=>{
+      if(!response.ok)throw Error('Could not load the saved conversation.');
+      const data=await response.json();if(!Array.isArray(data.messages))throw Error('Could not load the saved conversation.');
+      if(controller.signal.aborted)return;
+      setReplies(data.messages);
+      const last=data.messages.at(-1) as Reply|undefined;
+      if(last){setSelected(JSON.stringify([last.provider,last.model]));setMode(last.mode==='map'&&mapReady?'map':'whole');setIncludeHistory(last.includeHistory===true);}
+    }).catch(error=>{if(!controller.signal.aborted)setHistoryError(error instanceof Error?error.message:'Could not load the saved conversation.');}).finally(()=>{if(!controller.signal.aborted)setHistoryLoading(false);});
+    return()=>controller.abort();
+  },[fileId,historyRetry]);
   useEffect(() => {
     if (open && !replies.length) setMode(mapReady ? "map" : "whole");
   }, [open, mapReady, replies.length]);
@@ -74,9 +107,11 @@ export default function ContextTalkPanel({
   );
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!chosen || !question.trim()) return;
+    if (!chosen || !question.trim() || historyLoading || !!historyError || clearing) return;
     setBusy(true);
     setError("");
+    setStatus("Connecting…");
+    setPartial({question,answer:""});
     try {
       const history = includeHistory
         ? replies
@@ -89,11 +124,17 @@ export default function ContextTalkPanel({
       const response = await fetch(`/api/context/${fileId}/talk`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...chosen, mode, question, history }),
+        body: JSON.stringify({ ...chosen, mode, question, history, includeHistory, stream:true }),
       });
-      const result = await response.json();
-      if (!response.ok)
-        throw Error(result.error || "Could not answer the question.");
+      if (!response.ok) {const result=await response.json();throw Error(result.error || "Could not answer the question.");}
+      let result:any;
+      await readEventStream(response,'sse',(data:any,event)=>{
+        if(event==='status'&&typeof data.message==='string')setStatus(data.message);
+        if(event==='delta'&&typeof data.text==='string'){setStatus('Receiving the answer…');setPartial(current=>current?{...current,answer:current.answer+data.text}:current);}
+        if(event==='completed')result=data;
+        if(event==='error')throw Error(typeof data.error==='string'?data.error:'Could not answer the question.');
+      });
+      if(!result)throw Error('The response stream ended before completion.');
       setReplies((prev) => [
         ...prev,
         {
@@ -107,6 +148,7 @@ export default function ContextTalkPanel({
       ]);
       setQuestion("");
       setConfigOpen(false);
+      setPartial(null);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -115,7 +157,18 @@ export default function ContextTalkPanel({
       );
     } finally {
       setBusy(false);
+      setStatus("");
     }
+  }
+  async function clearConversation() {
+    if(!window.confirm('Delete the saved conversation for this PDF? This cannot be undone.'))return;
+    setClearing(true);setError("");
+    try {
+      const response=await fetch(`/api/context/${fileId}/talk`,{method:'DELETE'});
+      if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Could not clear the saved conversation.');}
+      setReplies([]);setPartial(null);setQuestion("");setConfigOpen(false);
+    } catch(cause){setError(cause instanceof Error?cause.message:'Could not clear the saved conversation.');}
+    finally {setClearing(false);}
   }
   return (
     <section
@@ -141,20 +194,22 @@ export default function ContextTalkPanel({
         terms. Mapped questions also send the question and page map to the
         selected model. Provider charges apply.
       </p>
+      {historyLoading&&<p role="status" className="console-muted text-sm mt-3">Loading saved conversation…</p>}
+      {historyError&&<div className="mt-3"><p role="alert" className="console-error">{historyError}</p><button type="button" className="btn btn-sm console-secondary mt-2" onClick={()=>setHistoryRetry(n=>n+1)}>Retry</button></div>}
       {replies.length > 0 && (
         <div className="flex flex-wrap gap-2 mt-4">
-          <button type="button" className="btn btn-sm console-secondary" disabled={busy} aria-expanded={configOpen} aria-controls={`context-talk-config-${fileId}`} onClick={() => setConfigOpen(!configOpen)}>
+          <button type="button" className="btn btn-sm console-secondary" disabled={busy||clearing||historyLoading} aria-expanded={configOpen} aria-controls={`context-talk-config-${fileId}`} onClick={() => setConfigOpen(!configOpen)}>
             {configOpen ? "Close configuration" : "Configure"}
           </button>
-          <button type="button" className="btn btn-sm console-secondary" disabled={busy} onClick={() => { setReplies([]); setConfigOpen(false); }}>Clear conversation</button>
+          <button type="button" className="btn btn-sm console-secondary" disabled={busy||clearing||historyLoading} onClick={() => void clearConversation()}>{clearing?'Clearing…':'Clear conversation'}</button>
         </div>
       )}
       {replies.length > 0 && !configOpen && <p className="console-muted text-sm mt-2">{chosen ? `${labels[chosen.provider] ?? chosen.provider} · ${chosen.model}` : "Choose a model"} · {mode === "map" ? "File map" : "Whole file"} · History {includeHistory ? "on" : "off"}</p>}
       {(!replies.length || configOpen) && (
-        <fieldset id={`context-talk-config-${fileId}`} disabled={busy} className="grid gap-3 mt-4">
+        <fieldset id={`context-talk-config-${fileId}`} disabled={busy||clearing||historyLoading||!!historyError} className="grid gap-3 mt-4">
           <div>
             <span>Model</span>
-            <FileModelDropdown file={file} options={dropdownOptions} value={selected} disabled={busy} onChange={setSelected} emptyLabel="Choose a model" />
+            <FileModelDropdown file={file} options={dropdownOptions} value={selected} disabled={busy||clearing||historyLoading||!!historyError} onChange={setSelected} emptyLabel="Choose a model" />
             <p className="console-muted text-sm mt-1">Prices estimate the input cost of using the whole file once. Actual request costs may differ.</p>
           </div>
           <label>
@@ -175,7 +230,7 @@ export default function ContextTalkPanel({
       <div className={`grid gap-3${replies.length ? " mt-4" : ""}`} aria-live="polite">
         {replies.map((reply, index) => (
             <article
-              key={index}
+              key={reply.id || index}
               className="border console-border rounded-xl p-4"
             >
               <p className="font-semibold whitespace-pre-wrap">
@@ -225,13 +280,7 @@ export default function ContextTalkPanel({
                   </details>
                 )}
               </div>
-              <div className="context-talk-markdown mt-3">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
-                  a: ({href, children}) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
-                  img: ({alt}) => <span>{alt || "Image"}</span>,
-                  table: ({children}) => <div className="context-talk-table"><table>{children}</table></div>,
-                }}>{reply.answer}</ReactMarkdown>
-              </div>
+              <AnswerMarkdown text={reply.answer}/>
               <p className="font-bold mt-3">
                 {reply.cost.amount == null
                   ? "Cost unavailable"
@@ -252,15 +301,16 @@ export default function ContextTalkPanel({
               )}
             </article>
           ))}
+        {partial && <article className="border console-border rounded-xl p-4"><p className="font-semibold whitespace-pre-wrap">{partial.question}</p>{partial.answer&&<AnswerMarkdown text={partial.answer} />}{busy&&<div className="context-talk-status console-muted text-sm mt-3" role="status"><img className="context-talk-status-robot" src="/icon.png" alt="" width={28} height={28}/><span>{status || 'Preparing an answer…'}</span></div>}{!busy&&error&&<p className="console-error text-sm mt-2">Response interrupted; cost may be incomplete.</p>}</article>}
       </div>
-      <form className={`grid gap-3 ${replies.length ? "mt-4" : "mt-2"}`} onSubmit={submit}>
+      {!busy && <form className={`grid gap-3 ${replies.length ? "mt-4" : "mt-2"}`} onSubmit={submit}>
         <label>
           {replies.length ? "Ask another question" : "Question"}
-          <textarea className="textarea textarea-bordered w-full mt-1" rows={3} maxLength={10000} required disabled={busy} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What would you like to know about this PDF?" />
+          <textarea className="textarea textarea-bordered w-full mt-1" rows={3} maxLength={10000} required disabled={busy||clearing||historyLoading||!!historyError} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What would you like to know about this PDF?" />
         </label>
-        <div><button className="btn console-primary" disabled={busy || !chosen || !question.trim() || (mode === "map" && !mapReady)}>{busy ? "Thinking…" : "Ask question"}</button></div>
+        <div><button className="btn console-primary" disabled={busy || clearing || historyLoading || !!historyError || !chosen || !question.trim() || (mode === "map" && !mapReady)}>{busy ? "Thinking…" : "Ask question"}</button></div>
         {error && <p className="console-error" role="alert">{error}</p>}
-      </form>
+      </form>}
     </section>
   );
 }
