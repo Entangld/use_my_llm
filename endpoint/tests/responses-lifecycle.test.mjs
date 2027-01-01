@@ -7,7 +7,7 @@ import {providerStream,protocol} from './load-stream.mjs';
 const require=createRequire(import.meta.url);
 let OpenAI;try{OpenAI=createRequire(new URL('../../docs/package.json',import.meta.url))('openai').default;}catch{/* The docs SDK is optional when testing the endpoint alone. */}
 const source=ts.transpileModule(readFileSync(new URL('../app/e/[id]/v1/responses/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const endpoint={id:'endpoint',domain:'example.com',terms:'allow cats',terms_version:1,execution_provider:'openai',execution_model:'model',structured_outputs:false,web_search:false,file_access:'none'};
+const endpoint={id:'endpoint',domain:'example.com',paused:false,revoke_on_violation:true,terms:'allow cats',terms_version:1,execution_provider:'openai',execution_model:'model',structured_outputs:false,web_search:false,file_access:'none'};
 let authCalls=0, failAuth=false, statuses=[];
 let guard=async()=>({verdict:'allowed',reason:'ok'}), revoked=false;
 let checkFiles=async(_id,_access,ids)=>ids.map(id=>({id}));
@@ -25,7 +25,7 @@ const mock={
  '../../../../../lib/common':{authorize:async()=>{authCalls++;if(failAuth&&authCalls===2)throw Error('database credentials should not appear');return endpoint},cors:()=>({}),originAllowed:()=>true},
  '../../../../../lib/db':{pool:{query:async sql=>sql.startsWith('SELECT file_id,provider,model,threshold_percent')?{rows:fileAssignments,rowCount:fileAssignments.length}:sql.startsWith('SELECT file_id,provider,model,page_count')?{rows:sql.includes('enabled=true')?mapsRows.filter(map=>map.enabled!==false):mapsRows,rowCount:mapsRows.length}:sql.startsWith('SELECT name,start_page,end_page,topics FROM uml_context_map_domains')?{rows:[{name:'Intro',start_page:1,end_page:1,topics:[]},{name:'Results',start_page:2,end_page:2,topics:[]}],rowCount:2}:sql.startsWith('SELECT page,info FROM uml_context_map_pages')?{rows:[{page:1,info:{summary:'one'}},{page:2,info:{summary:'two'}}],rowCount:2}:{rows:[],rowCount:1},connect:async()=>({query:async sql=>{if(sql.startsWith('UPDATE uml_endpoints SET revoked'))revoked=true;return {rows:[],rowCount:1}},release:()=>{}})}},
  '../../../../../lib/settings':{getSettings:async()=>({guardProvider:'openai',guardModel:'guard'})},
- '../../../../../lib/screening':{createLog:async()=>'log-123',updateLog:async()=>{},finishLog:async(_id,status,reason)=>statuses.push({status,reason}),screen:()=>guard(),providerFailure:()=>'',ProviderFailure:class extends Error{}},
+ '../../../../../lib/screening':{createLog:async()=>'log-123',updateLog:async()=>{},finishLog:async(_id,status,reason)=>statuses.push({status,reason}),applyViolation:async(_id,_logId,_reason,revoke)=>{if(revoke)revoked=true;else endpoint.paused=true;return revoke?'Usage terms violated; key revoked':'Usage terms violated; endpoint paused'},screen:()=>guard(),providerFailure:()=>'',ProviderFailure:class extends Error{}},
  '../../../../../lib/providers':{available:()=>true,ollamaChatUrl:()=>''},
  '../../../../../lib/native-providers':{NativeProviderError:class extends Error{},publicProviderDiagnostic:()=>null},
 };
@@ -158,4 +158,9 @@ test('first applicable file override wins in request order',async()=>{
  authCalls=0;failAuth=false;statuses=[];endpoint.file_access='selected';fileAssignments=[{file_id:'other',provider:'openai',model:'second',threshold_percent:0},{file_id:'file-id',provider:'openai',model:'first',threshold_percent:0}];const oldFetch=globalThis.fetch,restore=silence();let sent;
  const req=new Request('https://example.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:[{role:'user',content:[{type:'input_text',text:'test'},{type:'input_file',file_id:'file-id'},{type:'input_file',file_id:'other'}]}]})});
  try {globalThis.fetch=async(_url,opts)=>{sent=JSON.parse(opts.body);return Response.json({id:'response',created_at:1,status:'completed',output:[]})};const response=await api.POST(req,params);assert.equal(response.status,200);assert.equal(sent.model,'first');assert.equal((await response.json()).model,'private');}finally{endpoint.file_access='none';fileAssignments=[];globalThis.fetch=oldFetch;restore();}
+});
+
+test('violation pauses a new endpoint and subsequent requests return 503',async()=>{
+ authCalls=0;statuses=[];revoked=false;endpoint.paused=false;endpoint.revoke_on_violation=false;guard=async()=>({verdict:'violation',reason:'not permitted'});const oldFetch=globalThis.fetch,restore=silence();
+ try {globalThis.fetch=async()=>Response.json({id:'private',output:[]});const result=await api.POST(request(),params);assert.equal(result.status,503);assert.equal(endpoint.paused,true);assert.equal(revoked,false);assert.equal((await api.GET(new Request('https://example.com'),params)).status,503);assert.equal((await api.POST(request(),params)).status,503);endpoint.paused=false;guard=async()=>({verdict:'allowed',reason:'ok'});assert.equal((await api.POST(request(),params)).status,200);} finally {endpoint.paused=false;endpoint.revoke_on_violation=true;guard=async()=>({verdict:'allowed',reason:'ok'});globalThis.fetch=oldFetch;restore();}
 });

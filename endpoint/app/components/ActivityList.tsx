@@ -64,6 +64,7 @@ type ActivityData = {
   totals: Total[];
   timezone: string;
   files: { id: string; filename: string }[];
+  domains: string[];
 };
 const labels: Record<string, string> = {
   guard: "Guard",
@@ -475,7 +476,8 @@ function InternalRow({ usage: u }: { usage: Usage }) {
     </details>
   );
 }
-export default function ActivityList({ active = true }: { active?: boolean }) {
+export default function ActivityList({ active = true, domain, onDomainChange, endpointDomains }: { active?: boolean; domain: string; onDomainChange: (domain:string) => void; endpointDomains: string[] }) {
+  const internalOnly = domain === "__internal__";
   const [data, setData] = useState<ActivityData | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
@@ -491,7 +493,7 @@ export default function ActivityList({ active = true }: { active?: boolean }) {
           timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         } catch {}
         const response = await fetch(
-          "/api/logs?" + new URLSearchParams({ timezone }),
+          "/api/logs?" + new URLSearchParams({ timezone, ...(internalOnly ? {scope:"internal"} : domain ? {domain} : {}) }),
         );
         if (!response.ok) throw Error();
         const result = await response.json();
@@ -505,7 +507,7 @@ export default function ActivityList({ active = true }: { active?: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [active, domain]);
   const rows = data
     ? [
         ...data.logs.map((log) => ({
@@ -532,7 +534,7 @@ export default function ActivityList({ active = true }: { active?: boolean }) {
           provider.
         </p>
       </div>
-      {data && (
+      {data && !loading && !error && (
         <>
           <div className="activity-totals">
             {(["today", "week", "month"] as const).map((period) => {
@@ -558,12 +560,13 @@ export default function ActivityList({ active = true }: { active?: boolean }) {
           </div>
           <p className="console-muted text-sm mt-2 mb-6">
             Percentages include the guard and other model calls associated with
-            each request. Incomplete or unavailable usage is excluded.
+            each request. Incomplete or unavailable usage is excluded. {internalOnly ? "Totals cover internal activity only." : domain && "Totals cover this domain; unrelated internal activity is excluded."}
           </p>
         </>
       )}
       <section className="card console-card border">
         <div className="card-body">
+          <label className="grid gap-1 mb-3" htmlFor="activity-domain-filter"><span className="font-semibold">Filter by domain</span><select id="activity-domain-filter" className="select select-bordered activity-domain-filter w-full" value={domain} onChange={event => onDomainChange(event.target.value)}><option value="">All domains and internal activity</option><option value="__internal__">Internal activity only</option>{[...new Set([...endpointDomains, ...(data?.domains ?? []), ...(domain && !internalOnly ? [domain] : [])])].sort((a,b) => a.localeCompare(b)).map(name => <option key={name} value={name}>{name}</option>)}</select></label>
           {loading ? (
             <p>Loading activity…</p>
           ) : error ? (
@@ -571,7 +574,7 @@ export default function ActivityList({ active = true }: { active?: boolean }) {
               {error}
             </p>
           ) : !rows.length ? (
-            <p className="console-muted">No requests yet.</p>
+            <p className="console-muted">{internalOnly ? "No internal activity yet." : domain ? "No requests for this domain." : "No requests yet."}</p>
           ) : (
             <div
               className="activity-list"

@@ -18,6 +18,16 @@ export async function PATCH(req:Request,{params}:{params:Promise<{id:string}>}) 
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
  let body;try{body=await req.json()}catch{return Response.json({error:'Expected a JSON object'},{status:400})}
  const {id}=await params;
+ if(Object.hasOwn(body ?? {},'paused')) {
+  if(typeof body.paused!=='boolean'||Object.keys(body).length!==1)return Response.json({error:'Invalid endpoint status.'},{status:400});
+  const result=await pool.query('UPDATE uml_endpoints SET paused=$2 WHERE id=$1 AND revoked=false RETURNING paused',[id,body.paused]);
+  return result.rowCount?Response.json({paused:result.rows[0].paused}):Response.json({error:'Endpoint not found or its key has been revoked.'},{status:404});
+ }
+ if(Object.hasOwn(body ?? {},'revokeOnViolation')) {
+  if(typeof body.revokeOnViolation!=='boolean'||Object.keys(body).length!==1)return Response.json({error:'Invalid violation action.'},{status:400});
+  const result=await pool.query('UPDATE uml_endpoints SET revoke_on_violation=$2 WHERE id=$1 AND revoked=false RETURNING revoke_on_violation',[id,body.revokeOnViolation]);
+  return result.rowCount?Response.json({revokeOnViolation:result.rows[0].revoke_on_violation}):Response.json({error:'Endpoint not found or its key has been revoked.'},{status:404});
+ }
  const existing=await pool.query('SELECT structured_outputs,web_search,image_provider,image_model,file_access FROM uml_endpoints WHERE id=$1',[id]);
  if(!existing.rowCount)return Response.json({error:'Endpoint not found'},{status:404});
  const current=existing.rows[0];

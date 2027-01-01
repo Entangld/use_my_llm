@@ -4,7 +4,7 @@ import { resolveFileModel } from '../../../../../lib/file-model';
 import { authorize, cors, originAllowed } from '../../../../../lib/common';
 import { pool } from '../../../../../lib/db';
 import { getSettings } from '../../../../../lib/settings';
-import { createLog, updateLog, finishLog as finishActivity, screen, providerFailure, ProviderFailure } from '../../../../../lib/screening';
+import { createLog, updateLog, finishLog as finishActivity, applyViolation, screen, providerFailure, ProviderFailure } from '../../../../../lib/screening';
 import { available, ollamaChatUrl } from '../../../../../lib/providers';
 import { nativeGenerate, NativeProviderError, publicProviderDiagnostic } from '../../../../../lib/native-providers';
 import {readOpenAIStream,readOllamaStream} from '../../../../../lib/provider-stream';
@@ -31,10 +31,11 @@ export async function OPTIONS(req:Request,{params}:Context) {
  if(!rows[0]||!originAllowed(origin,rows[0].domain))return fail('Origin not allowed',403);
  return new Response(null,{status:204,headers:{...cors(req),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout'}});
 }
-export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req);if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,image_generation:!!(endpoint.image_provider&&endpoint.image_model),function_calling:false,image_inputs:false,file_inputs:endpoint.file_access!=='none' && endpoint.execution_provider!=='ollama'}}, {headers:cors(req)})}
+export async function GET(req:Request,{params}:Context){const {id}=await params;const endpoint=await authorize(id,req,true);if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));if(endpoint.paused)return fail('Endpoint is paused',503,cors(req));return Response.json({object:'capabilities',model:'private',capabilities:{structured_outputs:endpoint.structured_outputs===true,web_search:endpoint.execution_provider!=='ollama'&&endpoint.web_search===true,image_generation:!!(endpoint.image_provider&&endpoint.image_model),function_calling:false,image_inputs:false,file_inputs:endpoint.file_access!=='none' && endpoint.execution_provider!=='ollama'}}, {headers:cors(req)})}
 export async function POST(req:Request,{params}:Context){
  const deadline=Date.now()+REQUEST_BUDGET_MS;
- const {id}=await params, endpoint=await authorize(id,req); if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));
+ const {id}=await params, endpoint=await authorize(id,req,true); if(!endpoint)return fail('Invalid key or origin',401,await allowedCors(req,id));
+ if(endpoint.paused)return fail('Endpoint is paused',503,cors(req));
  const headers=cors(req);let body:Record<string,unknown>;
  try {body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error()}catch{return fail('Expected a JSON object',400,headers)}
  const shared=await getSettings();
@@ -85,7 +86,7 @@ export async function POST(req:Request,{params}:Context){
   stage='file_preparation';trace('file_preparation_started',{file_count:fileIds.length});
   const mapModel=settings.executionModel;
   const maps=fileIds.length?(await pool.query("SELECT file_id,provider,model,page_count,map_type FROM uml_context_maps WHERE file_id=ANY($1::uuid[]) AND status='ready' AND enabled=true",[fileIds])).rows:[];
-  if(fileIds.length){const latest=await authorize(id,req);if(!latest||latest.file_access!==endpoint.file_access||latest.terms_version!==endpoint.terms_version||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model){await finishLog(logId,'failed','Endpoint or file access changed before provider request');return fail('Endpoint or file access changed; retry the request',409,headers)}}
+  if(fileIds.length){const latest=await authorize(id,req,true);if(latest?.paused){await finishLog(logId,'failed','Endpoint paused before provider request');return fail('Endpoint is paused',503,headers)}if(!latest||latest.file_access!==endpoint.file_access||latest.terms_version!==endpoint.terms_version||latest.execution_provider!==endpoint.execution_provider||latest.execution_model!==endpoint.execution_model){await finishLog(logId,'failed','Endpoint or file access changed before provider request');return fail('Endpoint or file access changed; retry the request',409,headers)}}
   trace('file_preparation_completed',{file_count:fileIds.length});
   const remaining=deadline-Date.now();
   if(remaining<=0){await finishLog(logId,'failed','Request timed out before model execution');return Response.json({error:{message:'Request timed out before model execution',type:'api_error',code:'request_timeout',request_id:logId}},{status:504,headers});}
@@ -178,15 +179,16 @@ export async function POST(req:Request,{params}:Context){
    if(!checked.ok){const error=checked.error;const reason=error instanceof ProviderFailure?error.message:error instanceof NativeProviderError?providerFailure('Guard',error.status):!available(settings.guardProvider)?'Guard provider is not configured':error instanceof Error&&error.name==='TimeoutError'?'Guard provider timed out':'Guard provider unavailable or returned an invalid verdict';await updateLog(logId,'guard_error',reason);await finishLog(logId,'failed',reason);return fail('Screening unavailable; request blocked',503,headers)}
    const verdict=checked.verdict;
    if(verdict.verdict==='violation'){
-    const client=await pool.connect();try{await client.query('BEGIN');await client.query('UPDATE uml_logs SET verdict=$2, reason=$3, request_status=$4, failure_reason=$5 WHERE id=$1',[logId,'violation',verdict.reason,'failed','Usage terms violated; key revoked']);await client.query('UPDATE uml_endpoints SET revoked=true WHERE id=$1',[id]);await client.query('COMMIT')}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
-    return fail('Usage terms violated; key revoked',403,headers);
+    const message=await applyViolation(id,logId,verdict.reason,endpoint.revoke_on_violation);
+    return fail(message,endpoint.revoke_on_violation?403:503,headers);
    }
    stage='record_guard_verdict';await updateLog(logId,verdict.verdict,verdict.reason);trace('guard_verdict_recorded',{verdict:verdict.verdict});
    stage='file_access_check';const access=await accessTask;
    if(!access.ok){await finishLog(logId,'failed','File access check failed');return fail('File access check unavailable; request blocked',503,headers)}
    if(!access.allowed){await finishLog(logId,'failed','File access denied');return fail('File access denied',403,headers)}
    stage='authorization_recheck';
-   const currentEndpoint=await authorize(id,req);
+   const currentEndpoint=await authorize(id,req,true);
+   if(currentEndpoint?.paused){await finishLog(logId,'failed','Endpoint paused before response');return fail('Endpoint is paused',503,headers)}
    if(!currentEndpoint){await finishLog(logId,'failed','Key revoked before response');return fail('Key revoked',403,headers)}
    if(currentEndpoint.terms_version!==endpoint.terms_version||currentEndpoint.execution_provider!==endpoint.execution_provider||currentEndpoint.execution_model!==endpoint.execution_model||currentEndpoint.structured_outputs!==endpoint.structured_outputs||currentEndpoint.web_search!==endpoint.web_search||currentEndpoint.file_access!==endpoint.file_access){await finishLog(logId,'failed','Endpoint settings changed during screening');return fail('Endpoint settings changed; retry the request',409,headers)}
    if(streaming){
@@ -239,7 +241,10 @@ export async function POST(req:Request,{params}:Context){
    }
    stage='provider_request';const execution=await executionTask;
    if(!execution.ok){if(execution.error instanceof FileModelConflict){await finishLog(logId,'failed',execution.error.message);return fail(execution.error.message,409,headers)}throw execution.error;}
-   stage='finalize';const {kind,result}=execution.value;
+   stage='finalize';const finalEndpoint=await authorize(id,req,true);
+   if(finalEndpoint?.paused){await finishLog(logId,'failed','Endpoint paused before response');return fail('Endpoint is paused',503,headers)}
+   if(!finalEndpoint){await finishLog(logId,'failed','Key revoked before response');return fail('Key revoked',403,headers)}
+   const {kind,result}=execution.value;
    if(kind==='native'){
     await finishLog(logId,'succeeded');
     return Response.json({id:'resp_'+randomUUID().replaceAll('-',''),object:'response',created_at:Math.floor(Date.now()/1000),status:'completed',error:null,incomplete_details:null,instructions:body.instructions||null,model:'private',output:[...(result.searchUsed?[{id:'ws_'+randomUUID().replaceAll('-',''),type:'web_search_call',status:'completed'}]:[]),{id:'msg_'+randomUUID().replaceAll('-',''),type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:result.text,annotations:result.annotations}]}],parallel_tool_calls:false,tools:tools||[],tool_choice:choice||'auto',usage:result.usage},{headers});

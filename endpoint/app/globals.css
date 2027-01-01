@@ -255,6 +255,14 @@ a {
     background: var(--surface);
     color: var(--ink);
 }
+.console-endpoint-row {
+    padding-top: 1.25rem;
+    padding-bottom: 1.25rem;
+}
+.console-active-domain {
+    background: #fdd002;
+    color: #171717;
+}
 .console-accent {
     color: var(--ink);
 }
@@ -587,6 +595,10 @@ p.console-accent {
     visibility: visible;
 }
 @media (prefers-color-scheme: dark) {
+    .console-active-domain {
+        background: transparent;
+        color: #fdd002;
+    }
     .context-provider-upload {
         color: #fdd002;
     }
@@ -1009,6 +1021,9 @@ p.console-accent {
     border-color: #236940;
     color: #fff;
 }
+.endpoint-activity-link { display: inline-flex; align-items: center; gap: 6px; text-align: left; cursor: pointer; }
+.endpoint-activity-link:hover strong { text-decoration: underline; }
+.endpoint-activity-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .endpoint-favicon {
     display: inline-grid;
     flex: none;
@@ -1017,10 +1032,16 @@ p.console-accent {
     height: 24px;
     color: var(--muted);
 }
+.endpoint-favicon-placeholder {
+    color: #806900;
+}
+@media (prefers-color-scheme: dark) {
+    .endpoint-favicon-placeholder { color: #fdd002; }
+}
 .endpoint-favicon img {
     display: block;
-    max-width: 100%;
-    max-height: 100%;
+    max-width: 20px;
+    max-height: 20px;
     object-fit: contain;
 }
 .console-checkbox {
@@ -1109,7 +1130,7 @@ p.console-accent {
 .btn.console-revoke {
     background: #fde8e7 !important;
     color: #a03931 !important;
-    border: 0 !important;
+    border: 1px solid #a03931 !important;
 }
 .btn.console-revoke:hover,
 .btn.console-revoke:active {
@@ -1247,6 +1268,7 @@ p.console-accent {
     .btn.console-revoke {
         background: #51231f !important;
         color: #ffc1b6 !important;
+        border-color: #ffc1b6 !important;
     }
     .btn.console-revoke:hover,
     .btn.console-revoke:active {
@@ -1489,3 +1511,15 @@ p.console-accent {
         grid-template-columns: 1fr;
     }
 }
+
+.console-endpoint-switch { display:inline-flex; position:relative; align-items:center; cursor:pointer; }
+.console-endpoint-switch input { position:absolute; opacity:0; width:100%; height:100%; cursor:pointer; }
+.console-endpoint-switch span { width:2.75rem; height:1.5rem; border-radius:999px; background:#73777e; border:1px solid #73777e; transition:background .15s; }
+.console-endpoint-switch span::after { content:""; display:block; width:1.1rem; height:1.1rem; margin:.13rem; border-radius:50%; background:white; transition:transform .15s; }
+.console-endpoint-switch input:checked + span { background:#ffd000; border-color:#ffd000; }
+.console-endpoint-switch input:checked + span::after { transform:translateX(1.2rem); background:#161616; }
+.console-endpoint-switch input:focus-visible + span { outline:2px solid currentColor; outline-offset:3px; }
+
+.activity-domain-filter { cursor: pointer; transition: border-color .15s, background-color .15s; }
+.activity-domain-filter:hover { border-color: var(--secondary); background-color: color-mix(in srgb, var(--surface), var(--ink) 6%); }
+.activity-domain-filter:focus-visible { outline: 3px solid var(--secondary); outline-offset: 2px; }

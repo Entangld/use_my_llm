@@ -9,6 +9,7 @@ const migrations = [
   'migrate-versions.mjs',
   'migrate-endpoint-terms.mjs',
   'migrate-endpoint-execution.mjs',
+  'migrate-endpoint-pause.mjs',
   'migrate-model-catalog.mjs',
   'migrate-model-pricing.mjs',
   'migrate-model-cache-pricing.mjs',

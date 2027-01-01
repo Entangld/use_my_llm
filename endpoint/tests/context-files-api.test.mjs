@@ -11,9 +11,9 @@ function load(path,mocks={}) {
 }
 const contextFiles=load('../lib/context-files.ts');
 const all=[{id:'1',filename:'report.pdf',created_at:'2026-01-01',size_bytes:20},{id:'2',filename:'report.pdf',created_at:'2026-01-02',size_bytes:30},{id:'3',filename:'report (2).pdf',created_at:'2026-01-03',size_bytes:40}];
-let allowed=[all[1]],authorized=true,queries=0;
+let allowed=[all[1]],authorized=true,paused=false,queries=0;
 const api=load('../app/e/[id]/v1/files/route.ts',{
- '../../../../../lib/common':{authorize:async()=>authorized?{file_access:'selected'}:null,cors:()=>({}),originAllowed:()=>false},
+ '../../../../../lib/common':{authorize:async()=>authorized?{file_access:'selected',paused}:null,cors:()=>({}),originAllowed:()=>false},
  '../../../../../lib/context-access':{accessibleFiles:async()=>allowed},
  '../../../../../lib/context-files':contextFiles,
  '../../../../../lib/db':{pool:{query:async()=>{queries++;return {rows:all}}}},
@@ -28,3 +28,5 @@ test('empty and unauthorized listings do not fetch filenames',async()=>{
  queries=0;allowed=[];assert.deepEqual((await (await api.GET(new Request('https://example.com'),params)).json()).data,[]);assert.equal(queries,0);
  authorized=false;assert.equal((await api.GET(new Request('https://example.com'),params)).status,401);assert.equal(queries,0);
 });
+
+test('paused endpoints cannot list files',async()=>{authorized=true;paused=true;queries=0;try {assert.equal((await api.GET(new Request('https://example.com'),params)).status,503);assert.equal(queries,0);} finally {paused=false}});

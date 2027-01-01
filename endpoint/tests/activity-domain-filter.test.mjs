@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const source=ts.transpileModule(readFileSync(new URL('../app/api/logs/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+let queries=[];
+const pool={query:async(sql,args)=>{queries.push({sql,args});if(sql.includes('pg_timezone_names'))return {rowCount:1,rows:[{}]};if(sql.includes('SELECT DISTINCT'))return {rows:[{domain:'example.com'}]};return {rows:[]}}};
+const api={};new Function('exports','require',source)(api,name=>({'../../../lib/auth':{isAdmin:async()=>true},'../../../lib/db':{pool},'../../../lib/activity-request':{requestDetails:()=>({files:[]})}})[name]);
+test('domain filtering is applied before the log limit and to cost totals',async()=>{queries=[];const response=await api.GET(new Request('https://example.org/api/logs?timezone=UTC&domain=EXAMPLE.COM'));assert.equal(response.status,200);const data=await response.json();assert.deepEqual(data.domains,['example.com']);assert.deepEqual(data.internal,[]);const log=queries.find(q=>q.sql.includes('SELECT l.*'));assert.match(log.sql,/lower\(l.domain\)=\$1.*LIMIT 500/s);assert.deepEqual(log.args,['example.com']);const totals=queries.find(q=>q.sql.includes('scoped_usage'));assert.deepEqual(totals.args,['UTC','example.com',false]);assert.match(totals.sql,/lower\(l.domain\)=\$2/);assert.ok(!queries.some(q=>q.sql.startsWith('SELECT * FROM uml_model_usage WHERE log_id IS NULL')))});
+test('unfiltered activity includes internal model calls',async()=>{queries=[];await api.GET(new Request('https://example.org/api/logs'));assert.ok(queries.some(q=>q.sql.startsWith('SELECT * FROM uml_model_usage WHERE log_id IS NULL')));assert.deepEqual(queries.find(q=>q.sql.includes('scoped_usage')).args,['UTC',null,false])});
+
+test('internal-only activity excludes request logs and scopes totals to internal calls',async()=>{queries=[];const response=await api.GET(new Request('https://example.org/api/logs?scope=internal'));assert.equal(response.status,200);const data=await response.json();assert.deepEqual(data.logs,[]);assert.ok(!queries.some(q=>q.sql.includes('SELECT l.*')));assert.ok(queries.some(q=>q.sql.startsWith('SELECT * FROM uml_model_usage WHERE log_id IS NULL')));const totals=queries.find(q=>q.sql.includes('scoped_usage'));assert.deepEqual(totals.args,['UTC',null,true]);assert.match(totals.sql,/THEN u.log_id IS NULL/);});

@@ -52,3 +52,11 @@ export async function screen(body:unknown, settings:Settings, logId?:string, sig
  return data as {verdict:string,reason:string};
  });
 }
+
+// Record the decision and change endpoint state atomically.
+export async function applyViolation(id:string,logId:string,reason:string,revoke:boolean) {
+ const message=revoke?'Usage terms violated; key revoked':'Usage terms violated; endpoint paused';
+ const client=await pool.connect();
+ try {await client.query('BEGIN');await client.query('UPDATE uml_logs SET verdict=$2,reason=$3,request_status=$4,failure_reason=$5 WHERE id=$1',[logId,'violation',reason,'failed',message]);await client.query(revoke?'UPDATE uml_endpoints SET revoked=true WHERE id=$1':'UPDATE uml_endpoints SET paused=true WHERE id=$1',[id]);await client.query('COMMIT');} catch(error){await client.query('ROLLBACK');throw error;} finally {client.release();}
+ return message;
+}
