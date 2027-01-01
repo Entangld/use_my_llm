@@ -127,8 +127,7 @@ export default function RequestFlow() {
               </div>
               {index === 2 && (
                 <p className="request-flow-blocked">
-                  <strong>Clear violation?</strong> The key is revoked and the
-                  request is blocked.
+                  <strong>Clear violation?</strong> The request is blocked and the endpoint is paused by default. You can choose to revoke the key instead.
                 </p>
               )}
             </li>
@@ -184,7 +183,7 @@ export default function RequestFlow() {
               <p>
                 Choose a guard model for your endpoint service. It checks each
                 request against that app’s terms. If the guard finds a violation,
-                the endpoint withholds the response and revokes the key.
+                the endpoint withholds the response and pauses the endpoint by default. You can choose to revoke its key instead.
               </p>
               <p>
                 The guard is an AI model and can make mistakes. Check your
@@ -203,8 +202,8 @@ export default function RequestFlow() {
               </span>
               <h3>Manage each app separately.</h3>
               <p>
-                See your active and revoked endpoints, update an endpoint’s
-                terms or execution settings, and revoke a key when an app should
+                See your active, paused and revoked endpoints, update an endpoint’s
+                terms or execution settings, pause or resume it, and revoke a key when an app should
                 no longer have access.
               </p>
               <p>
