@@ -306,6 +306,8 @@ export default function Home() {
     [fileAccess, setFileAccess] = useState<"none"|"all"|"selected">("none"),
     [selectedFiles, setSelectedFiles] = useState<string[]>([]),
     [endpoints, setEndpoints] = useState<Endpoint[]>([]),
+    [endpointsLoading, setEndpointsLoading] = useState(true),
+    [endpointsLoadFailed, setEndpointsLoadFailed] = useState(false),
     [settings, setSettings] = useState<Settings>({
       terms: "",
       guardModel: "gpt-6.1-sol",
@@ -327,6 +329,8 @@ export default function Home() {
     if (message) window.alert(message);
   }
   async function load() {
+    setEndpointsLoading(true);
+    setEndpointsLoadFailed(false);
     try {
     const [a, c, m, f] = await Promise.all([
       fetch("/api/endpoints"),
@@ -335,6 +339,7 @@ export default function Home() {
       fetch("/api/context"),
     ]);
     if (!a.ok || !c.ok || !m.ok || !f.ok) {
+      setEndpointsLoadFailed(true);
       setError(
         "This account is not authorized, or the database is unavailable.",
       );
@@ -347,7 +352,10 @@ export default function Home() {
     setSettings(config);
     setConfigured(true);
     } catch {
+      setEndpointsLoadFailed(true);
       setError("Could not load the console. Please check your connection and try again.");
+    } finally {
+      setEndpointsLoading(false);
     }
   }
   useEffect(() => {
@@ -632,10 +640,12 @@ export default function Home() {
                 <h2 className="card-title">Endpoints</h2>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="console-checkbox" checked={showRevoked} onChange={event => setShowRevoked(event.target.checked)} /> Show revoked keys</label>
               </div>
-              {!endpoints.some(e => showRevoked || !e.revoked) && (
+              {endpointsLoading && <p className="flex items-center gap-2 console-muted" role="status"><span className="loading loading-spinner loading-sm" aria-hidden="true" /> Loading endpoints…</p>}
+              {!endpointsLoading && endpointsLoadFailed && <div role="alert" className="console-error">Could not load endpoints. <button type="button" className="underline" onClick={() => void load()}>Retry</button></div>}
+              {!endpointsLoading && !endpointsLoadFailed && !endpoints.some(e => showRevoked || !e.revoked) && (
                 <p className="console-muted">{endpoints.length ? "No active or paused endpoints." : "No endpoints yet."}</p>
               )}
-              {endpoints.filter(e => showRevoked || !e.revoked).sort((a, b) => Number(a.revoked) - Number(b.revoked)).map((e) => (
+              {!endpointsLoading && !endpointsLoadFailed && endpoints.filter(e => showRevoked || !e.revoked).sort((a, b) => Number(a.revoked) - Number(b.revoked)).map((e) => (
                 <div key={e.id} className="border-t console-border console-endpoint-row">
                   <div className="flex flex-wrap justify-between items-center gap-3">
                     <div className="flex flex-wrap items-center gap-2 min-w-0"><button type="button" className="endpoint-activity-link" onClick={() => showDomainActivity(e.domain)} aria-label={`View activity for ${e.domain}`}><EndpointFavicon domain={e.domain}/><strong className={`break-all${!e.revoked && !e.paused ? " console-active-domain" : ""}`}>{e.domain}</strong></button>{e.revoked && <span className="console-badge">Revoked</span>}</div>

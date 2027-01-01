@@ -480,7 +480,8 @@ export default function ActivityList({ active = true, domain, onDomainChange, en
   const internalOnly = domain === "__internal__";
   const [data, setData] = useState<ActivityData | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!active) return;
     setLoading(true);
@@ -507,7 +508,7 @@ export default function ActivityList({ active = true, domain, onDomainChange, en
     return () => {
       cancelled = true;
     };
-  }, [active, domain]);
+  }, [active, domain, retry]);
   const rows = data
     ? [
         ...data.logs.map((log) => ({
@@ -568,10 +569,10 @@ export default function ActivityList({ active = true, domain, onDomainChange, en
         <div className="card-body">
           <label className="grid gap-1 mb-3" htmlFor="activity-domain-filter"><span className="font-semibold">Filter by domain</span><select id="activity-domain-filter" className="select select-bordered activity-domain-filter w-full" value={domain} onChange={event => onDomainChange(event.target.value)}><option value="">All domains and internal activity</option><option value="__internal__">Internal activity only</option>{[...new Set([...endpointDomains, ...(data?.domains ?? []), ...(domain && !internalOnly ? [domain] : [])])].sort((a,b) => a.localeCompare(b)).map(name => <option key={name} value={name}>{name}</option>)}</select></label>
           {loading ? (
-            <p>Loading activity…</p>
+            <p className="flex items-center gap-2 console-muted" role="status"><span className="loading loading-spinner loading-sm" aria-hidden="true" /> Loading activity…</p>
           ) : error ? (
             <p className="console-error" role="alert">
-              {error}
+              {error} <button type="button" className="underline" onClick={() => setRetry(value => value + 1)}>Retry</button>
             </p>
           ) : !rows.length ? (
             <p className="console-muted">{internalOnly ? "No internal activity yet." : domain ? "No requests for this domain." : "No requests yet."}</p>
