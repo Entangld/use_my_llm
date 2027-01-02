@@ -2,11 +2,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FiChevronDown } from 'react-icons/fi';
 import { compareModelPrices } from '../../lib/model-pricing';
-import type { CatalogModel } from './ModelCatalog';
+type SelectableModel = {provider:string;model:string;kind:'text'|'image';inputPrice:number;outputPrice:number};
 import PriceBadge from './PriceBadge';
 
 const names:Record<string,string>={openai:'OpenAI',anthropic:'Anthropic',gemini:'Gemini',ollama:'Ollama'};
-export default function ModelSelect({label,models,availability,provider,model,onChange,kind='text'}:{label:string;models:CatalogModel[];availability:Record<string,boolean>;provider:string;model:string;onChange:(entry:CatalogModel)=>void;kind?:'text'|'image'}) {
+export default function ModelSelect<T extends SelectableModel>({label,models,availability,provider,model,onChange,kind='text',disabled=false}:{label:string;models:T[];availability:Record<string,boolean>;provider:string;model:string;onChange:(entry:T)=>void;kind?:'text'|'image';disabled?:boolean}) {
  const [open,setOpen]=useState(false),[active,setActive]=useState(0);
  const root=useRef<HTMLDivElement>(null),button=useRef<HTMLButtonElement>(null);
  const id=useId(), options=models.filter(m=>availability[m.provider]&&m.kind===kind).sort(compareModelPrices);
@@ -24,7 +24,7 @@ export default function ModelSelect({label,models,availability,provider,model,on
  }
  return <div className="model-select" ref={root}>
   <span id={`${id}-label`} className="model-select-label">{label}</span>
-  <button ref={button} type="button" className="model-select-trigger" role="combobox" aria-labelledby={`${id}-label ${id}-value`} aria-expanded={open} aria-controls={`${id}-list`} aria-activedescendant={open&&options[active]?`${id}-option-${active}`:undefined} aria-haspopup="listbox" onKeyDown={keys} onClick={()=>{if(!open)setActive(selectedIndex>=0?selectedIndex:0);setOpen(!open)}}>
+  <button ref={button} type="button" className="model-select-trigger" disabled={disabled} role="combobox" aria-labelledby={`${id}-label ${id}-value`} aria-expanded={open} aria-controls={`${id}-list`} aria-activedescendant={open&&options[active]?`${id}-option-${active}`:undefined} aria-haspopup="listbox" onKeyDown={keys} onClick={()=>{if(!open)setActive(selectedIndex>=0?selectedIndex:0);setOpen(!open)}}>
    <span id={`${id}-value`} className="model-select-value">{selected?<><span>{names[selected.provider]||selected.provider} · {selected.model}</span><PriceBadge model={selected}/></>:model?`${names[provider]||provider} · ${model} (add this model to save)`:'Select an added model'}</span><FiChevronDown aria-hidden="true"/>
   </button>
   {open&&<div id={`${id}-list`} className="model-select-options" role="listbox" aria-labelledby={`${id}-label`}>{options.length?options.map((entry,index)=><div key={`${entry.provider}\0${entry.model}`} id={`${id}-option-${index}`} role="option" aria-selected={selected===entry} className={`model-select-option${index===active?' is-active':''}`} onMouseMove={()=>setActive(index)} onClick={()=>choose(index)}><span>{names[entry.provider]||entry.provider} · {entry.model}</span><PriceBadge model={entry}/></div>):<p className="model-select-empty">No models available. Add a model first.</p>}</div>}

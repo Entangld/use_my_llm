@@ -18,8 +18,8 @@ export async function GET(req:Request,{params}:Params) {
  const {id}=await params;if(!validId(id))return Response.json({error:'Invalid file ID'},{status:400});
  const file=await pool.query("SELECT 1 FROM uml_context_files WHERE id=$1 AND status='ready'",[id]);
  if(!file.rowCount)return Response.json({error:'File not found.'},{status:404});
- const messages=await pool.query('SELECT id::text AS id,data FROM uml_context_chat_messages WHERE file_id=$1 ORDER BY id',[id]);
- return Response.json({messages:messages.rows.map(row=>({...row.data,id:row.id}))},{headers:{'Cache-Control':'private, no-store'}});
+ const messages=await pool.query('SELECT id::text AS id,data,created_at FROM uml_context_chat_messages WHERE file_id=$1 ORDER BY created_at,id',[id]);
+ return Response.json({messages:messages.rows.map(row=>({...row.data,id:row.id,createdAt:row.created_at}))},{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function DELETE(req:Request,{params}:Params) {
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
@@ -84,8 +84,8 @@ async function handle(req:Request,{params}:Params,onText?:(text:string)=>Promise
   const savedReply={question,answer,provider,model,mode,pageCount:exists.rows[0].page_count??null,pages,usedWhole,selectedTopics,cost,includeHistory:includeHistory===true};
   stage='save_conversation';
   await onStatus?.('Saving the conversation…');
-  const stored=await pool.query('INSERT INTO uml_context_chat_messages(file_id,data) VALUES($1,$2::jsonb) RETURNING id::text AS id',[id,JSON.stringify(savedReply)]);
-  return Response.json({...savedReply,id:stored.rows[0].id},{headers:{'Cache-Control':'private, no-store'}});
+  const stored=await pool.query('INSERT INTO uml_context_chat_messages(file_id,data) VALUES($1,$2::jsonb) RETURNING id::text AS id,created_at',[id,JSON.stringify(savedReply)]);
+  return Response.json({...savedReply,id:stored.rows[0].id,createdAt:stored.rows[0].created_at},{headers:{'Cache-Control':'private, no-store'}});
  } catch(error){const diagnostic=describeTalkFailure(error,stage);console.error('PDF conversation failed',{provider,model,mode,stage,elapsed_ms:Date.now()-startedAt,code:diagnostic.code,...(diagnostic.httpStatus?{http_status:diagnostic.httpStatus}:{}),...(diagnostic.providerStatus?{provider_status:diagnostic.providerStatus}:{}),...(diagnostic.requestId?{request_id:diagnostic.requestId}:{}),...(pages?{selected_pages:pages.length}:{})});return Response.json({error:diagnostic.message,stage,code:diagnostic.code},{status:diagnostic.status});}
  finally {if(temporary)await deleteContextFromProvider(provider as ContextProvider,temporary).catch(()=>console.error('Could not delete temporary PDF pages',{provider}));}
 }

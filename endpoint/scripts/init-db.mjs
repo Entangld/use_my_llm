@@ -51,12 +51,15 @@ await pool.query(await readFile(new URL('./context-schema.sql', import.meta.url)
 await pool.query(await readFile(new URL('./context-chat-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./endpoint-pause-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-access-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./context-auto-map-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./context-auto-map-override-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-file-model-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-file-model-threshold-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-metadata-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-provider-counts-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-maps-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-domain-maps-schema.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('./context-detailed-map-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-map-enabled-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./context-map-activity-schema.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('./activity-request-type-schema.sql', import.meta.url), 'utf8'));

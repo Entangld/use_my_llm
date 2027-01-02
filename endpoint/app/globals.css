@@ -231,6 +231,9 @@ a {
 .console-form-panel {
     background: var(--surface);
 }
+.context-manager-view[hidden] {
+    display: none;
+}
 .console-form-panel
     :is(
         .input,
@@ -1523,3 +1526,12 @@ p.console-accent {
 .activity-domain-filter { cursor: pointer; transition: border-color .15s, background-color .15s; }
 .activity-domain-filter:hover { border-color: var(--secondary); background-color: color-mix(in srgb, var(--surface), var(--ink) 6%); }
 .activity-domain-filter:focus-visible { outline: 3px solid var(--secondary); outline-offset: 2px; }
+
+.context-topic-findings { flex-basis: 100%; padding: 2px 0 4px 12px; }
+.context-topic-findings p { margin: 4px 0; }
+.context-subtopics-table { width: 100%; border-collapse: collapse; text-align: left; }
+.context-subtopics-table :is(th, td) { padding: 6px 0; vertical-align: top; border-bottom: 1px solid var(--border); }
+.context-subtopics-table :is(th, td):last-child { padding-left: 16px; text-align: right; white-space: nowrap; }
+.context-subtopics-table th { font-weight: 700; color: var(--ink); }
+.context-subtopics-table tbody tr:last-child td { border-bottom: 0; }
+.context-map-progress-bar { display: block; width: 100%; height: 0.6rem; margin-top: 0.5rem; accent-color: #fdd002; }

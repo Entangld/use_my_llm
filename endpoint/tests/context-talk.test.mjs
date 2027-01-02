@@ -11,7 +11,7 @@ const db={query:async (sql,args)=>{
  if(sql.startsWith('SELECT f.id'))return {rowCount:1,rows:[{filename:'report.pdf',page_count:2}]};
  if(sql.startsWith('SELECT 1 FROM uml_context_files'))return {rowCount:1,rows:[{}]};
  if(sql.startsWith('SELECT id::text AS id,data'))return {rows:messages};
- if(sql.startsWith('INSERT INTO uml_context_chat_messages')){const row={id:String(messages.length+1),data:JSON.parse(args[1])};messages.push(row);return {rowCount:1,rows:[{id:row.id}]};}
+ if(sql.startsWith('INSERT INTO uml_context_chat_messages')){const row={id:String(messages.length+1),data:JSON.parse(args[1]),created_at:'2026-12-29T10:00:00.000Z'};messages.push(row);return {rowCount:1,rows:[{id:row.id,created_at:row.created_at}]};}
  if(sql.startsWith('DELETE FROM uml_context_chat_messages')){messages=[];return {rowCount:1};}
  if(sql.startsWith('SELECT provider,model,page_count'))return {rowCount:mapPresent?1:0,rows:mapPresent?[{provider:'openai',model:'mapper',page_count:2,map_type:mapType}]:[]};
  if(sql.startsWith('SELECT name,start_page'))return {rowCount:2,rows:[{name:'One',start_page:1,end_page:1,topics:[]},{name:'Two',start_page:2,end_page:2,topics:[]}]};
@@ -48,7 +48,7 @@ test('reports the failure stage and safe provider diagnostic in the streamed err
 });
 test('restores and clears the saved conversation for the file',async()=>{
  messages=[];const result=await (await api.POST(request({includeHistory:true}),params)).json();assert.equal(result.includeHistory,true);
- const list=await (await api.GET(new Request('https://example.com'),params)).json();assert.equal(list.messages.length,1);assert.equal(list.messages[0].question,'What is this?');assert.equal(list.messages[0].id,result.id);assert.equal(list.messages[0].pageCount,2);assert.equal(list.messages[0].includeHistory,true);
+ const list=await (await api.GET(new Request('https://example.com'),params)).json();assert.equal(list.messages.length,1);assert.equal(list.messages[0].question,'What is this?');assert.equal(list.messages[0].id,result.id);assert.equal(result.createdAt,'2026-12-29T10:00:00.000Z');assert.equal(list.messages[0].createdAt,result.createdAt);assert.equal(list.messages[0].pageCount,2);assert.equal(list.messages[0].includeHistory,true);
  assert.equal((await api.DELETE(new Request('https://example.com',{method:'DELETE'}),params)).status,200);assert.deepEqual((await (await api.GET(new Request('https://example.com'),params)).json()).messages,[]);
  allowed=false;try{assert.equal((await api.GET(new Request('https://example.com'),params)).status,401);assert.equal((await api.DELETE(new Request('https://example.com',{method:'DELETE'}),params)).status,401);}finally{allowed=true;}
 });

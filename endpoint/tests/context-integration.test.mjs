@@ -21,6 +21,7 @@ test('context upload, provider synchronization and deletion work with PostgreSQL
  const pool = new pg.Pool({ connectionString: process.env.CONTEXT_TEST_DATABASE_URL, options: `-c search_path=${schema}` });
  try {
   await pool.query('CREATE TABLE uml_endpoints(id text PRIMARY KEY)');
+  await pool.query('CREATE TABLE uml_context_auto_map(id integer PRIMARY KEY,provider text,model text,use_override boolean,threshold_percent integer,detailed boolean)');
   await pool.query(readFileSync(new URL('../scripts/context-schema.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('../scripts/context-access-schema.sql', import.meta.url), 'utf8'));
   await pool.query("INSERT INTO uml_endpoints(id,file_access) VALUES('one','selected'),('two','selected'),('all','all')");
@@ -37,7 +38,7 @@ test('context upload, provider synchronization and deletion work with PostgreSQL
   };
   const create = load('../app/api/context/route.ts', { '../../../lib/auth': auth, '../../../lib/db': db, '../../../lib/context-files': contextFiles, '../../../lib/providers': { providerAvailability: () => ({ openai: true, anthropic: true, gemini: true, ollama: false }) } });
   const chunk = load('../app/api/context/[id]/chunks/route.ts', { '../../../../../lib/auth': auth, '../../../../../lib/db': db, '../../../../../lib/context-files': contextFiles });
-  const complete = load('../app/api/context/[id]/complete/route.ts', { '../../../../../lib/auth': auth, '../../../../../lib/db': db, '../../../../../lib/context-files': contextFiles });
+  const complete = load('../app/api/context/[id]/complete/route.ts', { '../../../../../lib/auth': auth, '../../../../../lib/db': db, '../../../../../lib/context-files': contextFiles, '../map/route': {POST:async()=>Response.json({scheduled:true},{status:202})} });
   const sync = load('../app/api/context/[id]/providers/[provider]/route.ts', { '../../../../../../lib/auth': auth, '../../../../../../lib/db': db, '../../../../../../lib/context-files': contextFiles, '../../../../../../lib/providers': { available: () => true }, '../../../../../../lib/context-providers': providerLib });
   const remove = load('../app/api/context/[id]/route.ts', { '../../../../lib/auth': auth, '../../../../lib/db': db, '../../../../lib/context-files': contextFiles, '../../../../lib/context-providers': providerLib });
   const request = (method, data) => new Request('http://localhost', { method, ...(data === undefined ? {} : { body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } }) });

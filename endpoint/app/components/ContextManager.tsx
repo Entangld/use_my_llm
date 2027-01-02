@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { FiFileText, FiSliders, FiUpload } from "react-icons/fi";
 import FileModelDropdown from "./FileModelDropdown";
+import ModelSelect from "./ModelSelect";
 import { RiMoneyDollarCircleLine } from "react-icons/ri";
 import Link from "next/link";
 import ContextMapPanel from "./ContextMapPanel";
 import ContextFileMap from "./ContextFileMap";
+import ContextMapProgress from "./ContextMapProgress";
 
 const chunkSize = 1024 * 1024;
 const providers = ["openai", "anthropic", "gemini"] as const;
@@ -36,7 +38,14 @@ type MapData = {
   model: string;
   status: "computing" | "ready" | "failed";
   page_count: number;
+  detailed: boolean;
+  reviewed_domains: number;
+  total_domains: number;
+  current_domain: string | null;
   completed_pages: number;
+  reviewed_topics: number;
+  total_topics: number;
+  phase: "index" | "review";
   input_tokens: number | string | null;
   error: string | null;
   pages: { page: number; summary: string; topics: string[] }[];
@@ -44,7 +53,7 @@ type MapData = {
 type CatalogModel = {
   provider: Provider;
   model: string;
-  kind: string;
+  kind: "text" | "image";
   inputPrice: number;
   outputPrice: number;
   longContextPricing: {
@@ -328,6 +337,32 @@ export default function ContextManager({
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [mapFileId, setMapFileId] = useState<string | null>(null);
+  const previousMapStatuses = useRef<Record<string, string>>({});
+  const [completedMaps, setCompletedMaps] = useState<Record<string, string>>({});
+  const [showAutoMapSettings, setShowAutoMapSettings] = useState(false);
+  const autoMapHeading = useRef<HTMLHeadingElement>(null);
+  const autoMapButton = useRef<HTMLButtonElement>(null);
+  const [autoMapEnabled, setAutoMapEnabled] = useState(false);
+  const [autoMapModel, setAutoMapModel] = useState("");
+  const [autoMapOverride, setAutoMapOverride] = useState(false);
+  const [autoMapDetailed, setAutoMapDetailed] = useState(false);
+  const [autoMapThresholdEnabled, setAutoMapThresholdEnabled] = useState(true);
+  const [autoMapThreshold, setAutoMapThreshold] = useState(20);
+  const [autoMapSaved, setAutoMapSaved] = useState("null");
+  const [autoMapBusy, setAutoMapBusy] = useState(false);
+  const [autoMapMessage, setAutoMapMessage] = useState("");
+
+  useEffect(() => {
+    const completed: Record<string, string> = {};
+    for (const file of files) {
+      const status = file.page_map?.status;
+      if (status === "ready" && previousMapStatuses.current[file.id] === "computing") {
+        completed[file.id] = file.page_map!.updated_at;
+      }
+    }
+    previousMapStatuses.current = Object.fromEntries(files.map(file => [file.id, file.page_map?.status ?? ""]));
+    if (Object.keys(completed).length) setCompletedMaps(current => ({...current, ...completed}));
+  }, [files]);
 
   async function load() {
     const [data, catalog] = await Promise.all([
@@ -344,8 +379,19 @@ export default function ContextManager({
     Promise.all([
       request("/api/context", { cache: "no-store" }),
       request("/api/models", { cache: "no-store" }),
+      request("/api/context/settings", { cache: "no-store" }),
     ])
-      .then(([data, catalog]) => {
+      .then(([data, catalog, setting]) => {
+        if (active) {
+          const selected = setting.autoMap;
+          const value = selected ? JSON.stringify([selected.provider, selected.model]) : "";
+          const override = selected?.useOverride === true;
+          const detailed = selected?.detailed === true;
+          const threshold = selected?.thresholdPercent ?? null;
+          setAutoMapEnabled(!!selected); setAutoMapModel(value); setAutoMapOverride(override); setAutoMapDetailed(detailed);
+          setAutoMapThresholdEnabled(selected ? threshold !== null : true); setAutoMapThreshold(threshold ?? 20);
+          setAutoMapSaved(JSON.stringify(selected ? {model:value, useOverride:override, thresholdPercent:threshold, detailed} : null));
+        }
         if (active) setModels(catalog);
         if (active) {
           setFiles(data.files);
@@ -387,10 +433,37 @@ export default function ContextManager({
     };
   }, [isComputing, onFilesChanged]);
 
-  async function sync(id: string) {
+  const autoMapDraft = JSON.stringify(autoMapEnabled ? {model:autoMapModel, useOverride:autoMapOverride, thresholdPercent:autoMapOverride && autoMapThresholdEnabled ? autoMapThreshold : null, detailed:autoMapDetailed} : null);
+  const [autoProvider, autoModel] = autoMapModel ? JSON.parse(autoMapModel) as [string, string] : ["", ""];
+  const savedAutoMap = JSON.parse(autoMapSaved) as {model:string;useOverride:boolean;thresholdPercent:number|null;detailed:boolean}|null;
+  const [savedProvider, savedModel] = savedAutoMap ? JSON.parse(savedAutoMap.model) as [Provider, string] : [null, null];
+  useEffect(() => {
+    if (showAutoMapSettings) autoMapHeading.current?.focus();
+  }, [showAutoMapSettings]);
+  function closeAutoMapSettings() {
+    if (autoMapDraft !== autoMapSaved && !window.confirm("Discard unsaved file map settings?")) return;
+    const saved = savedAutoMap;
+    setAutoMapEnabled(!!saved); setAutoMapModel(saved?.model ?? ""); setAutoMapOverride(saved?.useOverride ?? false); setAutoMapDetailed(saved?.detailed ?? false);
+    setAutoMapThresholdEnabled(saved ? saved.thresholdPercent !== null : true); setAutoMapThreshold(saved?.thresholdPercent ?? 20);
+    setAutoMapMessage(""); setShowAutoMapSettings(false);
+    requestAnimationFrame(() => autoMapButton.current?.focus());
+  }
+  async function saveAutoMap() {
+    setAutoMapBusy(true); setAutoMapMessage("");
+    try {
+      const [provider, model] = autoMapModel ? JSON.parse(autoMapModel) : [null, null];
+      await request("/api/context/settings", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({autoMap: autoMapEnabled ? {provider, model, useOverride:autoMapOverride, thresholdPercent:autoMapOverride && autoMapThresholdEnabled ? autoMapThreshold : null, detailed:autoMapDetailed} : null})});
+      setAutoMapSaved(autoMapDraft); setAutoMapMessage("Settings saved.");
+      setShowAutoMapSettings(false);
+      requestAnimationFrame(() => autoMapButton.current?.focus());
+    } catch (cause) {setAutoMapMessage(cause instanceof Error ? cause.message : "Could not save settings.");}
+    finally {setAutoMapBusy(false);}
+  }
+
+  async function sync(id: string, skipProvider?: string) {
     const failures: string[] = [];
     for (const provider of providers) {
-      if (!availability[provider]) continue;
+      if (!availability[provider] || provider === skipProvider) continue;
       setProgress(`Uploading to ${labels[provider]}…`);
       try {
         await request(`/api/context/${id}/providers/${provider}`, {
@@ -457,8 +530,8 @@ export default function ContextManager({
           body: chunk,
         });
       }
-      await request(`/api/context/${id}/complete`, { method: "POST" });
-      const failures = await sync(id);
+      const completed = await request(`/api/context/${id}/complete`, { method: "POST" });
+      const failures = await sync(id, completed.autoMap?.provider);
       let countError = "";
       try {
         await request(`/api/context/${id}/count-background`, {
@@ -476,8 +549,8 @@ export default function ContextManager({
           ? "The PDF was saved. Some provider uploads need attention."
           : "PDF uploaded. Token counts are computing in the background.",
       );
-      if (failures.length || countError)
-        setError([...failures, countError].filter(Boolean).join(" "));
+      if (failures.length || countError || completed.mapWarning)
+        setError([...failures, countError, completed.mapWarning].filter(Boolean).join(" "));
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Could not upload the PDF.",
@@ -549,13 +622,34 @@ export default function ContextManager({
 
   return (
     <>
-      <div className="mb-6">
+      <div className="context-manager-view mb-6" hidden={showAutoMapSettings}>
         <h2 className="text-2xl font-bold">Manage context files</h2>
         <p className="console-muted mt-2">
           Upload PDFs and keep a copy ready for your model providers.
         </p>
       </div>
-      <section className="card console-card border mb-6">
+      <section className="context-manager-view card console-card border mb-6" hidden={!showAutoMapSettings}>
+        <div className="card-body">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 ref={autoMapHeading} tabIndex={-1} className="card-title">Default file map settings</h2>
+            <button type="button" className="btn btn-sm btn-outline" disabled={autoMapBusy} onClick={closeAutoMapSettings}>Close</button>
+          </div>
+          <p className="console-muted text-sm">Choose a model to automatically create a file map for each newly uploaded PDF. Mapping sends the file to the selected provider and incurs model charges. Maps are enabled for inference when ready. <a className="underline" href="https://usemyllm.dev/how-it-works#file-maps" target="_blank" rel="noopener noreferrer">Learn more about file maps</a></p>
+          <label className="flex items-center gap-3 mt-2"><input type="checkbox" className="console-checkbox" checked={autoMapEnabled} disabled={loading || autoMapBusy} onChange={event => {setAutoMapEnabled(event.target.checked); setAutoMapMessage("");}} /> Automatically create file maps</label>
+          {autoMapEnabled && <div className="grid gap-3 mt-2">
+            <ModelSelect label="Mapping model" models={models.filter(m => providers.includes(m.provider))} availability={availability} provider={autoProvider} model={autoModel} disabled={loading || autoMapBusy} onChange={entry => {setAutoMapModel(JSON.stringify([entry.provider, entry.model])); setAutoMapMessage("");}} />
+            <label className="flex items-start gap-3"><input type="checkbox" className="console-checkbox mt-1" checked={autoMapDetailed} disabled={autoMapBusy} onChange={event => {setAutoMapDetailed(event.target.checked); setAutoMapMessage("");}} /><span>Detailed map<span className="block console-muted text-sm">Review each domain for subtopics and off-topic information. This takes longer and incurs additional model charges.</span></span></label>
+            <label className="flex items-center gap-3"><input type="checkbox" className="console-checkbox" checked={autoMapOverride} disabled={autoMapBusy} onChange={event => {setAutoMapOverride(event.target.checked); setAutoMapMessage("");}} /> Use this model as the file override</label>
+            {autoMapOverride && <div>
+              <p className="console-muted text-sm">For each new file, use this model in place of the endpoint model. Until a map is ready, requests use the whole file, which counts as 100% of pages.</p>
+              <label className="flex items-center gap-3 mt-2"><input type="checkbox" className="console-checkbox" checked={autoMapThresholdEnabled} disabled={autoMapBusy} onChange={event => {setAutoMapThresholdEnabled(event.target.checked); setAutoMapMessage("");}} /> Enable threshold for override model</label>
+              {autoMapThresholdEnabled && <><label htmlFor="auto-map-threshold" className="font-semibold block mt-2">Override at {autoMapThreshold}% of pages or more</label><input id="auto-map-threshold" className="range range-warning w-full mt-2" type="range" min="0" max="100" step="1" value={autoMapThreshold} disabled={autoMapBusy} onChange={event => {setAutoMapThreshold(Number(event.target.value)); setAutoMapMessage("");}} /></>}
+            </div>}
+          </div>}
+          <div><button type="button" className="btn btn-sm console-primary mt-2" disabled={loading || autoMapBusy || autoMapDraft === autoMapSaved || (autoMapEnabled && !autoMapModel)} onClick={() => void saveAutoMap()}>{autoMapBusy ? "Saving…" : "Save settings"}</button> {autoMapMessage && <span role="status" className="text-sm">{autoMapMessage}</span>}</div>
+        </div>
+      </section>
+      <section className="context-manager-view card console-card border mb-6" hidden={showAutoMapSettings}>
         <div className="card-body">
           <h2 className="card-title">
             <FiUpload aria-hidden="true" /> Upload a PDF
@@ -598,6 +692,20 @@ export default function ContextManager({
                 {selected ? "Change file" : "Browse files"}
               </span>
             </label>
+            <div className="console-surface rounded-xl p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <strong>Default file map</strong>
+                <button ref={autoMapButton} type="button" className="btn btn-sm btn-outline" disabled={busy || loading} onClick={() => {setAutoMapMessage(""); setShowAutoMapSettings(true);}}><FiSliders aria-hidden="true" /> {savedAutoMap ? "Edit" : "Configure"}</button>
+              </div>
+              {loading ? <p className="console-muted text-sm mt-2">Loading settings…</p> : savedAutoMap && savedProvider ? <div className="console-muted text-sm mt-2">
+                <p>Mapping model: {labels[savedProvider] ?? savedProvider} · {savedModel}</p>
+                <p>Detailed map: {savedAutoMap.detailed ? "On" : "Off"}</p>
+                <p>File override: {savedAutoMap.useOverride ? savedAutoMap.thresholdPercent === null ? "Enabled for all requests" : `Enabled at ${savedAutoMap.thresholdPercent}% of pages or more` : "Off"}</p>
+                {!availability[savedProvider] && <p className="console-error">This model provider is currently unavailable.</p>}
+              </div> : <p className="console-muted text-sm mt-2">Automatic file mapping is off.</p>}
+              <p className="text-sm mt-2"><a className="underline" href="https://usemyllm.dev/how-it-works#file-maps" target="_blank" rel="noopener noreferrer">Learn more about file maps</a></p>
+              {autoMapMessage && <p role="status" className="text-sm mt-2">{autoMapMessage}</p>}
+            </div>
             <button
               className="btn console-primary context-upload-button"
               disabled={busy || !selected}
@@ -617,7 +725,7 @@ export default function ContextManager({
           )}
         </div>
       </section>
-      <section className="card console-card border">
+      <section className="context-manager-view card console-card border" hidden={showAutoMapSettings}>
         <div className="card-body">
           <h2 className="card-title">
             <FiFileText aria-hidden="true" /> Context files
@@ -724,15 +832,17 @@ export default function ContextManager({
                       <h4 id={`context-map-heading-${file.id}`} className="font-bold text-lg">
                         {file.page_map?.status === "ready" ? "Modify file map" : "Create a file map"}
                       </h4>
-                      <ContextMapPanel fileId={file.id} estimates={file.model_estimates} map={file.page_map} onChanged={load} open onClose={() => setMapFileId(null)}/>
+                      <ContextMapPanel fileId={file.id} filename={file.filename} models={models} estimates={file.model_estimates} map={file.page_map} onChanged={load} open onClose={() => setMapFileId(null)}/>
                     </section>
                   ) : (
                     <>
-                      {file.page_map?.status === "ready" ? (
+                      {(file.page_map?.status === "ready" || (file.page_map?.status === "computing" && file.page_map.phase === "review")) ? (
                         <ContextFileMap
                           fileId={file.id}
                           map={file.page_map}
                           onChanged={load}
+                          preview={file.page_map.status === "computing"}
+                          openOnCompletion={completedMaps[file.id]}
                         />
                       ) : (
                         <section
@@ -883,12 +993,8 @@ export default function ContextManager({
                           Delete file
                         </button>
                       </div>
-                      {file.page_map?.status === "computing" && (
-                        <p role="status" className="console-muted text-sm mt-2">
-                          File map: computing {file.page_map.completed_pages}/
-                          {file.page_map.page_count} pages…
-                        </p>
-                      )}
+                      {file.page_map?.status === "failed" && <p role="alert" className="console-error text-sm mt-2">File map needs attention: {file.page_map.error || "Map generation did not finish. Open Modify Map to retry."}</p>}
+                      {file.page_map?.status === "computing" && <ContextMapProgress phase={file.page_map.phase} detailed={file.page_map.detailed} completedPages={file.page_map.completed_pages} totalPages={file.page_map.page_count} reviewedDomains={file.page_map.reviewed_domains} totalDomains={file.page_map.total_domains} currentDomain={file.page_map.current_domain} />}
                     </>
                   ))}
                   {file.status !== "ready" && (

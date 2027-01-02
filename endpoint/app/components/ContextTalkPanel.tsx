@@ -15,9 +15,11 @@ type SelectedTopic = {
   start_page: number;
   end_page: number;
   rangeSource: "topic" | "domain" | "page";
+  additionalPages?: number[];
 };
 type Reply = {
   id:string;
+  createdAt:string;
   includeHistory:boolean;
   selectedTopics: SelectedTopic[] | null;
   question: string;
@@ -43,6 +45,16 @@ function money(value: number) {
           minimumFractionDigits: 2,
           maximumFractionDigits: 8,
         });
+}
+function messageTime(value: string, previous?: string) {
+  const date = new Date(value);
+  const previousDate = previous ? new Date(previous) : null;
+  const time = date.toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit", hour12: true});
+  if (previousDate && date.toDateString() === previousDate.toDateString()) return time;
+  const day = date.getDate();
+  const suffix = day % 100 >= 11 && day % 100 <= 13 ? "th" : ({1: "st", 2: "nd", 3: "rd"} as Record<number, string>)[day % 10] ?? "th";
+  const month = date.toLocaleDateString("en-GB", {month: "short"});
+  return `${day}${suffix} ${month} ${date.getFullYear()}, ${time}`;
 }
 function AnswerMarkdown({text}:{text:string}) {
  return <div className="context-talk-markdown mt-3"><ReactMarkdown remarkPlugins={[remarkGfm,remarkMath,protectCurrencyMath]} rehypePlugins={[rehypeKatex]} skipHtml components={{
@@ -229,10 +241,8 @@ export default function ContextTalkPanel({
       {mode === "map" && !mapReady && <p className="console-error text-sm mt-2">The map is no longer ready. Open configuration and choose the whole file or create a map.</p>}
       <div className={`grid gap-3${replies.length ? " mt-4" : ""}`} aria-live="polite">
         {replies.map((reply, index) => (
-            <article
-              key={reply.id || index}
-              className="context-talk-box p-4"
-            >
+            <article key={reply.id || index}>
+              <div className="context-talk-box p-4">
               <p className="font-semibold whitespace-pre-wrap">
                 {reply.question}
               </p>
@@ -263,6 +273,7 @@ export default function ContextTalkPanel({
                               {topic.start_page === topic.end_page
                                 ? `page ${topic.start_page}`
                                 : `pages ${topic.start_page}–${topic.end_page}`}
+                              {!!topic.additionalPages?.length && ` · referenced pages ${topic.additionalPages.join(", ")}`}
                               {topic.rangeSource === "domain"
                                 ? " (whole domain; legacy map)"
                                 : ""}
@@ -281,11 +292,15 @@ export default function ContextTalkPanel({
                 )}
               </div>
               <AnswerMarkdown text={reply.answer}/>
-              <p className="font-bold mt-3">
+              </div>
+              <div className="console-muted text-sm mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <p>
                 {reply.cost.amount == null
                   ? "Cost unavailable"
                   : `${reply.cost.complete ? "Estimated total" : "Partial estimate"}: ${money(reply.cost.amount)}`}
               </p>
+              {reply.createdAt && <time dateTime={reply.createdAt}>{messageTime(reply.createdAt, replies[index - 1]?.createdAt)}</time>}
+              </div>
               {!reply.cost.complete && (
                 <p className="console-muted text-sm">
                   Some pricing or provider usage was unavailable. Actual charges

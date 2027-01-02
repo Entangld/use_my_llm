@@ -67,8 +67,9 @@ export async function DELETE(req:Request) {
   AND NOT EXISTS (SELECT 1 FROM uml_endpoints e WHERE NOT e.revoked AND e.execution_provider=m.provider AND e.execution_model=m.model)
   AND NOT EXISTS (SELECT 1 FROM uml_endpoints e WHERE NOT e.revoked AND e.image_provider=m.provider AND e.image_model=m.model)
   AND NOT EXISTS (SELECT 1 FROM uml_context_file_models fm WHERE fm.provider=m.provider AND fm.model=m.model)
+  AND NOT EXISTS (SELECT 1 FROM uml_context_auto_map am WHERE am.provider=m.provider AND am.model=m.model)
   RETURNING m.model`,[body.provider,body.model]);
  if(result.rowCount)return Response.json({deleted:true});
  const exists=await pool.query('SELECT 1 FROM uml_models WHERE provider=$1 AND model=$2',[body.provider,body.model]);
- return exists.rowCount?Response.json({error:'This model is used by the guard, an active endpoint, or a context file. Change those settings before deleting it.'},{status:409}):Response.json({error:'Model not found.'},{status:404});
+ return exists.rowCount?Response.json({error:'This model is used by the guard, an active endpoint, or a context file setting. Change those settings before deleting it.'},{status:409}):Response.json({error:'Model not found.'},{status:404});
 }

@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
+import ContextMapProgress from "./ContextMapProgress";
+import ContextFileMap from "./ContextFileMap";
+import FileModelDropdown from "./FileModelDropdown";
 type Estimate = {
   provider: string;
   model: string;
@@ -8,6 +11,11 @@ type Estimate = {
   countModel: string | null;
 };
 type MapData = {
+  enabled: boolean;
+  detailed: boolean;
+  reviewed_domains: number;
+  total_domains: number;
+  current_domain: string | null;
   map_type: "page" | "domain" | "domain_v2";
   domains: {
     name: string;
@@ -20,6 +28,9 @@ type MapData = {
   status: "computing" | "ready" | "failed";
   page_count: number;
   completed_pages: number;
+  reviewed_topics: number;
+  total_topics: number;
+  phase: "index" | "review";
   input_tokens: number | string | null;
   updated_at: string;
   error: string | null;
@@ -32,6 +43,8 @@ const names: Record<string, string> = {
 };
 export default function ContextMapPanel({
   fileId,
+  filename,
+  models,
   estimates,
   map,
   onChanged,
@@ -39,6 +52,14 @@ export default function ContextMapPanel({
   onClose,
 }: {
   fileId: string;
+  filename: string;
+  models: {
+    provider: string;
+    model: string;
+    kind: string;
+    inputPrice: number;
+    outputPrice: number;
+  }[];
   estimates: Estimate[];
   map: MapData | null;
   onChanged: () => Promise<void>;
@@ -46,11 +67,19 @@ export default function ContextMapPanel({
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState("");
+  const [detailed, setDetailed] = useState(map?.detailed ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [started, setStarted] = useState<{previousUpdate:string|null}|null>(null);
+  const [started, setStarted] = useState<{
+    previousUpdate: string | null;
+  } | null>(null);
   useEffect(() => {
-    if (started && map?.status === "ready" && map.updated_at !== started.previousUpdate) onClose();
+    if (
+      started &&
+      map?.status === "ready" &&
+      map.updated_at !== started.previousUpdate
+    )
+      onClose();
   }, [started, map?.status, map?.updated_at, onClose]);
   const chosen = estimates.find(
     (e) => JSON.stringify([e.provider, e.model]) === selected,
@@ -63,7 +92,8 @@ export default function ContextMapPanel({
         (map.status === "failed" &&
           (map.map_type !== "domain_v2" ||
             map.provider !== chosen.provider ||
-            map.model !== chosen.model))) &&
+            map.model !== chosen.model ||
+            map.detailed !== detailed))) &&
       !window.confirm(
         "Create a new map? This will replace the current map and any saved progress.",
       )
@@ -78,11 +108,12 @@ export default function ContextMapPanel({
         body: JSON.stringify({
           provider: chosen.provider,
           model: chosen.model,
+          detailed,
         }),
       });
       const data = await r.json();
       if (!r.ok) throw Error(data.error || "Could not start mapping.");
-      setStarted({previousUpdate:map?.updated_at ?? null});
+      setStarted({ previousUpdate: map?.updated_at ?? null });
       await onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start mapping.");
@@ -103,11 +134,6 @@ export default function ContextMapPanel({
           {map?.map_type === "page" && (
             <span className="console-muted text-sm">(legacy page map)</span>
           )}{" "}
-          {map?.status === "computing" && (
-            <span role="status" className="console-muted text-sm">
-              · Computing {map.completed_pages}/{map.page_count}…
-            </span>
-          )}
         </h5>
         <button
           type="button"
@@ -120,36 +146,46 @@ export default function ContextMapPanel({
       </div>
       <p className="console-muted text-sm mt-2">
         Create a file map to reduce your token cost for this file. The prices
-        indicate the rough cost of creating the map for a given model
+        below estimate the PDF input cost for one use and do not include the
+        full cost of creating a map.
       </p>
-      <label className="block mt-3">
-        {/*Model and estimated PDF input cost*/}
-        <select
-          className="select select-bordered w-full mt-1"
-          value={selected}
+      <span className="block font-semibold mt-3">Mapping model</span>
+      <FileModelDropdown
+        file={{ filename, model_estimates: estimates, file_model: null }}
+        options={models.filter(
+          (model) =>
+            model.kind === "text" &&
+            estimates.some(
+              (e) => e.provider === model.provider && e.model === model.model,
+            ),
+        )}
+        value={selected}
+        disabled={busy || map?.status === "computing"}
+        onChange={setSelected}
+        emptyLabel="Choose a model"
+      />
+      <label className="flex items-start gap-3 mt-3">
+        <input
+          type="checkbox"
+          className="console-checkbox mt-1"
+          checked={detailed}
           disabled={busy || map?.status === "computing"}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          <option value="">Choose a model</option>
-          {estimates.map((e) => (
-            <option
-              key={JSON.stringify([e.provider, e.model])}
-              value={JSON.stringify([e.provider, e.model])}
-            >
-              {names[e.provider] ?? e.provider} · {e.model} —{" "}
-              {e.estimatedCost == null
-                ? "estimate unavailable"
-                : `about $${e.estimatedCost.toFixed(6)} input`}
-            </option>
-          ))}
-        </select>
+          onChange={(event) => setDetailed(event.target.checked)}
+        />
+        <span>
+          Detailed map
+          <span className="block console-muted text-sm">
+            After indexing, review each domain for key subtopics and off-topic
+            information. This takes longer and incurs additional model charges.
+          </span>
+        </span>
       </label>
-      {chosen?.countModel && (
+      {/*{chosen?.countModel && (
         <p className="console-muted text-sm mt-1">
           PDF input count was measured using {chosen.countModel}; actual usage
           can differ.
         </p>
-      )}
+      )}*/}
       <button
         type="button"
         className="btn btn-sm console-primary mt-3"
@@ -171,16 +207,22 @@ export default function ContextMapPanel({
       )}
       {map && (
         <div className="mt-3">
-          <p>
-            Status:{" "}
-            {map.status === "computing"
-              ? "Computing"
-              : map.status === "ready"
-                ? "Ready"
-                : "Needs attention"}{" "}
-            · {map.completed_pages}/{map.page_count} pages ·{" "}
-            {names[map.provider] ?? map.provider} / {map.model}
-          </p>
+          {map.status === "computing" ? (
+            <><ContextMapProgress
+              phase={map.phase}
+              detailed={map.detailed}
+              completedPages={map.completed_pages}
+              totalPages={map.page_count}
+              currentDomain={map.current_domain}
+              reviewedDomains={map.reviewed_domains}
+              totalDomains={map.total_domains}
+            />{map.phase === "review" && map.domains.length > 0 && <ContextFileMap fileId={fileId} map={map} onChanged={onChanged} preview />}</>
+          ) : (
+            <p>
+              Status: {map.status === "ready" ? "Ready" : "Needs attention"} ·{" "}
+              {names[map.provider] ?? map.provider} / {map.model}
+            </p>
+          )}
           {map.error && <p className="console-error">{map.error}</p>}
           {map.map_type === "domain" && (
             <p className="console-muted text-sm">

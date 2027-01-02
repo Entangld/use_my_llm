@@ -2,7 +2,8 @@ import {after} from 'next/server';
 import {isAdmin} from '../../../../../lib/auth';
 import {pool} from '../../../../../lib/db';
 import {available,type Provider} from '../../../../../lib/providers';
-import {mapDomains,validateDomains,countMapTokens} from '../../../../../lib/context-map';
+import {mapDomains,validateDomains,reviewMapTopics,countMapTokens,uploadSelectedPages} from '../../../../../lib/context-map';
+import {deleteContextFromProvider} from '../../../../../lib/context-providers';
 import type {ContextProvider} from '../../../../../lib/context-files';
 import {providerFile} from '../../../../../lib/context-access';
 import {mapFailureMessage} from '../../../../../lib/context-map-errors';
@@ -11,8 +12,10 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}) {
  if(!await isAdmin(req.headers))return Response.json({error:'Unauthorized'},{status:401});
  const {id}=await params;
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return Response.json({error:'Invalid file ID'},{status:400});
- let body:{provider?:string;model?:string};try{body=await req.json()}catch{return Response.json({error:'Invalid request'},{status:400})}
+ let body:{provider?:string;model?:string;detailed?:unknown};try{body=await req.json()}catch{return Response.json({error:'Invalid request'},{status:400})}
  const {provider,model}=body;
+ if(body.detailed!==undefined&&typeof body.detailed!=='boolean')return Response.json({error:'Invalid detailed map setting.'},{status:400});
+ const detailed=body.detailed===true;
  if(!provider||!model||!['openai','anthropic','gemini'].includes(provider)||!available(provider as Provider))return Response.json({error:'Choose an available model.'},{status:400});
  const client=await pool.connect();let pages:number;
  try {
@@ -24,9 +27,9 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}) {
   const old=await client.query('SELECT * FROM uml_context_maps WHERE file_id=$1',[id]);const prev=old.rows[0];
   if(prev?.status==='computing'&&Date.now()-new Date(prev.updated_at).getTime()<300000){await client.query('ROLLBACK');return Response.json({error:'A map is already being created.'},{status:409})}
   pages=file.rows[0].page_count;
-  const resume=prev && prev.status!=='ready' && prev.provider===provider && prev.model===model && prev.page_count===pages && prev.map_type==='domain_v2';
-  if(!prev) await client.query(`INSERT INTO uml_context_maps(file_id,provider,model,status,page_count,error,input_tokens,updated_at,map_type) VALUES($1,$2,$3,'computing',$4,NULL,NULL,now(),'domain_v2')`,[id,provider,model,pages]);
-  else await client.query(`UPDATE uml_context_maps SET provider=$2,model=$3,status='computing',page_count=$4,error=NULL,input_tokens=NULL,updated_at=now(),map_type='domain_v2' WHERE file_id=$1`,[id,provider,model,pages]);
+  const resume=prev && prev.status!=='ready' && prev.provider===provider && prev.model===model && prev.page_count===pages && prev.map_type==='domain_v2' && prev.detailed===detailed;
+  if(!prev) await client.query(`INSERT INTO uml_context_maps(file_id,provider,model,status,page_count,error,input_tokens,updated_at,map_type,detailed) VALUES($1,$2,$3,'computing',$4,NULL,NULL,now(),'domain_v2',$5)`,[id,provider,model,pages,detailed]);
+  else await client.query(`UPDATE uml_context_maps SET provider=$2,model=$3,status='computing',page_count=$4,error=NULL,input_tokens=NULL,updated_at=now(),map_type='domain_v2',detailed=$5 WHERE file_id=$1`,[id,provider,model,pages,detailed]);
   if(!resume){await client.query('DELETE FROM uml_context_map_pages WHERE file_id=$1',[id]);await client.query('DELETE FROM uml_context_map_domains WHERE file_id=$1',[id]);}
   await client.query('COMMIT');
  } catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
@@ -57,6 +60,47 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}) {
      } catch(error){await connection.query('ROLLBACK');throw error;} finally {connection.release();}
     }
     mapped=await pool.query('SELECT name,start_page,end_page,topics FROM uml_context_map_domains WHERE file_id=$1 ORDER BY start_page',[id]);
+   }
+   // Each domain is reviewed independently; completed turns remain available on retry.
+   if(detailed) {
+    const pending:{topic_id:number;domain:string;name:string;start_page:number;end_page:number;domainIndex:number;topicIndex:number}[]=[];
+    let topicId=0;
+    for(const [domainIndex,domain] of mapped.rows.entries())for(const [topicIndex,topic] of domain.topics.entries()) {
+     topicId++;
+     if(typeof topic!=='string' && (topic.reviewed!==true || topic.review_version!==2))pending.push({topic_id:topicId,domain:domain.name,name:topic.name,start_page:topic.start_page,end_page:topic.end_page,domainIndex,topicIndex});
+    }
+    stage='model';
+    const domainIndexes=[...new Set(pending.map(item=>item.domainIndex))];
+    const outcomes=await Promise.allSettled(domainIndexes.map(async domainIndex=>{
+     const domainTopics=pending.filter(item=>item.domainIndex===domainIndex);
+     const domain=mapped.rows[domainIndex];
+     const subset=await uploadSelectedPages(id,Array.from({length:domain.end_page-domain.start_page+1},(_,i)=>domain.start_page+i),provider as ContextProvider);
+     try {
+     let offset=0;
+     while(offset<domainTopics.length) {
+      const remaining=deadline-Date.now();
+      if(remaining<=10000)throw new DOMException('The second pass paused before completing its review. Resume to continue.','TimeoutError');
+      const batch=domainTopics.slice(offset);
+      const reviews=await reviewMapTopics(provider as ContextProvider,model!,subset,pages,batch.map(({topic_id,domain,name,start_page,end_page})=>({topic_id,domain,name,start_page,end_page})),Math.min(240000,remaining-10000),{start_page:domain.start_page,end_page:domain.end_page});
+      const updatedTopics=[...domain.topics];
+      for(const [index,review] of reviews.entries()) {
+       const item=batch[index];
+       updatedTopics[item.topicIndex]={...updatedTopics[item.topicIndex],reviewed:true,review_version:2,subtopics:review.subtopics,off_topic:review.off_topic,references:[]};
+      }
+      const connection=await pool.connect();
+      try {
+       await connection.query('BEGIN');
+       await connection.query('UPDATE uml_context_map_domains SET topics=$3 WHERE file_id=$1 AND start_page=$2',[id,domain.start_page,JSON.stringify(updatedTopics)]);
+       await connection.query('UPDATE uml_context_maps SET updated_at=now() WHERE file_id=$1',[id]);
+       await connection.query('COMMIT');
+      } catch(error){await connection.query('ROLLBACK');throw error;} finally {connection.release();}
+      domain.topics=updatedTopics;
+      offset+=reviews.length;
+     }
+     } finally {await deleteContextFromProvider(provider as ContextProvider,subset.fileId).catch(()=>console.error('Could not delete temporary domain PDF',{provider}));}
+    }));
+    const failed=outcomes.find((outcome):outcome is PromiseRejectedResult=>outcome.status==='rejected');
+    if(failed)throw failed.reason;
    }
    stage='model';
    const tokens=await countMapTokens(provider as ContextProvider,model!,JSON.stringify({domains:mapped.rows}));
